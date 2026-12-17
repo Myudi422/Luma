@@ -18,7 +18,7 @@
 
 Luma runs as a single native Windows x64 executable built with Rust and Slint. Download `Luma.exe` from Releases and open it directly. Closing the window keeps Luma in the system tray. Right-click the tray icon to quit.
 
-The screenshots show **v1.4.0 source builds** with example data. Check the release badge for the version currently available to download.
+The screenshots show [Luma v1.4.0](https://github.com/Myudi422/Luma/releases/tag/v1.4.0) with example data. In v1.3.0, open the information icon in the sidebar, check for updates and choose **Update Otomatis**.
 
 ## Find out where your space went
 

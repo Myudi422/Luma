@@ -1,10 +1,4 @@
-use std::{
-    fs,
-    os::windows::process::CommandExt,
-    path::PathBuf,
-    process::Command,
-    sync::Mutex,
-};
+use std::{fs, os::windows::process::CommandExt, path::PathBuf, process::Command, sync::Mutex};
 
 pub enum UpdateEvent {
     Silent(ReleaseInfo),
@@ -112,7 +106,9 @@ pub fn valid_download_url(url: &str) -> bool {
 
 pub fn download_and_apply(download_url: &str) -> Result<(), String> {
     if !valid_download_url(download_url) {
-        return Err("URL unduhan pembaruan tidak valid atau tidak berasal dari GitHub resmi.".into());
+        return Err(
+            "URL unduhan pembaruan tidak valid atau tidak berasal dari GitHub resmi.".into(),
+        );
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let staged = exe.with_extension("exe.new");
@@ -132,7 +128,9 @@ pub fn download_and_apply(download_url: &str) -> Result<(), String> {
         .map_err(|e| format!("Gagal mengunduh pembaruan: {e}"))?;
     if !out.status.success() {
         let _ = fs::remove_file(&staged);
-        return Err("Unduhan pembaruan gagal. Coba unduh manual dari halaman GitHub Release.".into());
+        return Err(
+            "Unduhan pembaruan gagal. Coba unduh manual dari halaman GitHub Release.".into(),
+        );
     }
     let meta = fs::metadata(&staged).map_err(|_| "File unduhan tidak ditemukan.")?;
     let head = fs::read(&staged)
@@ -181,6 +179,8 @@ mod tests {
 
     #[test]
     fn semver_comparison_works() {
+        assert!(is_newer("v1.4.0", "1.3.0"));
+        assert!(!is_newer("v1.4.0", "1.4.0"));
         assert!(is_newer("1.3.0", "1.2.0"));
         assert!(is_newer("v1.2.1", "1.2.0"));
         assert!(is_newer("2.0.0", "1.9.9"));
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn download_url_restricted_to_repo() {
         assert!(valid_download_url(
-            "https://github.com/Myudi422/Luma/releases/download/v1.3.0/Luma.exe"
+            "https://github.com/Myudi422/Luma/releases/download/v1.4.0/Luma.exe"
         ));
         assert!(!valid_download_url("https://evil.example/Luma.exe"));
     }

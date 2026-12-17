@@ -14,7 +14,9 @@
 
 ---
 
-## Yang baru di kode sumber v1.4.0
+## Yang baru di [v1.4.0](https://github.com/Myudi422/Luma/releases/tag/v1.4.0)
+
+Pengguna v1.3.0 bisa membuka ikon informasi di sidebar, memilih **Cek Pembaruan**, lalu **Update Otomatis**.
 
 - **Alat berkas** menerima jalur folder lokal. Statistik menampilkan grafik per kategori. File besar dimulai dari 10 MB. Gunakan pencarian ekstensi, batas ukuran, dan usia sejak perubahan terakhir untuk menyaring hasil.
 - **Duplikat** mengelompokkan file berdasarkan ukuran dan hash, lalu membandingkan isinya. Satu salinan per kelompok dilindungi. Buka lokasi file lewat ikon folder sebelum memilih.

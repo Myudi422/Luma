@@ -292,6 +292,9 @@ impl State {
             }
             .into(),
         );
+        if en && self.update_info.as_ref().is_none_or(|u| u.notes.is_empty()) {
+            w.set_update_notes(language::translate(&w.get_update_notes()).into());
+        }
         w.set_update_can_install(
             self.update_info
                 .as_ref()
@@ -890,10 +893,15 @@ impl State {
                                     ("Task", 3, String::new(), "Task".into())
                                 }
                             };
-                            let title = if !r.value_name.is_empty() {
-                                format!("{}  ·  {}", r.detail, r.value_name)
+                            let label = if en {
+                                language::translate(&r.detail)
                             } else {
                                 r.detail.clone()
+                            };
+                            let title = if !r.value_name.is_empty() {
+                                format!("{}  ·  {}", label, r.value_name)
+                            } else {
+                                label
                             };
                             push(
                                 Item::Leftover(i),
@@ -1075,6 +1083,29 @@ impl State {
                 _ => {}
             }
         }
+        if en {
+            for (key, _, _, r) in &mut rows {
+                if self.page == 4
+                    || matches!(key, Item::Info | Item::Up | Item::Disk(_))
+                    || self.tool == 0 && self.page == 8
+                {
+                    r.title = language::translate(&r.title).into()
+                }
+                if !matches!(
+                    key,
+                    Item::Cache(_)
+                        | Item::Deep(_)
+                        | Item::Unignore(_)
+                        | Item::Leftover(_)
+                        | Item::RegError(_)
+                        | Item::Restore(_)
+                ) {
+                    r.detail = language::translate(&r.detail).into()
+                }
+                r.badge = language::translate(&r.badge).into();
+                r.size = language::translate(&r.size).into();
+            }
+        }
         if !self.review {
             let q = self.query.trim().to_lowercase();
             rows.retain(|(_, bytes, _, r)| {
@@ -1100,7 +1131,12 @@ impl State {
                     0,
                     String::new(),
                     Row {
-                        title: "←   Kembali ke folder induk".into(),
+                        title: if en {
+                            "←   Parent folder"
+                        } else {
+                            "←   Kembali ke folder induk"
+                        }
+                        .into(),
                         ..Default::default()
                     },
                 ),
@@ -1142,30 +1178,6 @@ impl State {
             w.set_subtitle(
                 "Risiko rendah dipilih. Tinjau cache developer dan AI secara terpisah.".into(),
             )
-        }
-        if en {
-            for (key, _, _, r) in &mut rows {
-                if self.page == 4
-                    || matches!(key, Item::Info | Item::Up | Item::Disk(_))
-                    || self.tool == 0 && self.page == 8
-                {
-                    r.title = language::translate(&r.title).into()
-                }
-                if !matches!(
-                    key,
-                    Item::Cache(_)
-                        | Item::Deep(_)
-                        | Item::Folder(_)
-                        | Item::Unignore(_)
-                        | Item::Leftover(_)
-                        | Item::RegError(_)
-                        | Item::Restore(_)
-                ) {
-                    r.detail = language::translate(&r.detail).into()
-                }
-                r.badge = language::translate(&r.badge).into();
-                r.size = language::translate(&r.size).into();
-            }
         }
         w.set_count(rows.len() as i32);
         self.keys = rows.iter().map(|v| v.0).collect();

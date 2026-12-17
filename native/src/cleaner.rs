@@ -254,17 +254,17 @@ fn rules(drives: &[String], profiles: &[String]) -> Vec<Rule> {
             ("Epic Games", "epicgameslauncher.exe", "Aplikasi", r"EpicGamesLauncher\Saved\webcache\Cache\Cache_Data"),
             ("Epic Games (v2)", "epicgameslauncher.exe", "Aplikasi", r"EpicGamesLauncher\Saved\webcache_4430\Cache\Cache_Data"),
             ("CapCut", "capcut.exe", "Aplikasi", r"CapCut\User Data\Cache"),
-            ("Windows Temp", "explorer.exe", "Aplikasi", "Temp"),
-            ("Crash Dumps", "explorer.exe", "Aplikasi", "CrashDumps"),
-            ("DirectX Shader Cache", "explorer.exe", "Aplikasi", "D3DSCache"),
-            ("NVIDIA DXCache", "nvcontainer.exe", "Aplikasi", r"NVIDIA\DXCache"),
-            ("NVIDIA GLCache", "nvcontainer.exe", "Aplikasi", r"NVIDIA\GLCache"),
-            ("AMD DxCache", "radeonsoftware.exe", "Aplikasi", r"AMD\DxCache"),
+            ("Windows Temp", "", "Aplikasi", "Temp"),
+            ("Crash Dumps", "", "Aplikasi", "CrashDumps"),
+            ("DirectX Shader Cache", "", "Aplikasi", "D3DSCache"),
+            ("NVIDIA DXCache", "", "Aplikasi", r"NVIDIA\DXCache"),
+            ("NVIDIA GLCache", "", "Aplikasi", r"NVIDIA\GLCache"),
+            ("AMD DxCache", "", "Aplikasi", r"AMD\DxCache"),
         ] {
             add(app, exe, cat, local.join(sub));
         }
 
-        // 4. Store Packages (AI, Browser Arc, WhatsApp)
+        // 4. Store Packages (AI: ChatGPT, Codex, Claude; Browser Arc; WhatsApp)
         if let Ok(packages) = fs::read_dir(local.join("Packages")) {
             for pkg in packages.flatten() {
                 let n = pkg.file_name().to_string_lossy().to_lowercase();
@@ -280,20 +280,42 @@ fn rules(drives: &[String], profiles: &[String]) -> Vec<Rule> {
                     );
                 }
                 if has_ai {
-                    for (prefix, dir, exe) in [
-                        ("openai.codex_", "Codex", "codex.exe"),
-                        ("openai.chatgpt-", "ChatGPT", "chatgpt.exe"),
-                        ("claude_", "Claude", "claude.exe"),
-                    ] {
-                        if n.starts_with(prefix) {
-                            for sub in [r"Cache\Cache_Data", "GPUCache", "Code Cache"] {
-                                add(
-                                    dir,
-                                    exe,
-                                    "AI",
-                                    pkg.path().join(r"LocalCache\Roaming").join(dir).join(sub),
-                                );
-                            }
+                    let ai_match = if n.contains("chatgpt") {
+                        Some(("ChatGPT", "chatgpt.exe"))
+                    } else if n.starts_with("openai.codex_") {
+                        Some(("Codex", "codex.exe"))
+                    } else if n.starts_with("claude_") || n.contains("anthropic") {
+                        Some(("Claude", "claude.exe"))
+                    } else {
+                        None
+                    };
+                    if let Some((dir, exe)) = ai_match {
+                        // Electron-style Roaming cache di dalam Store Package
+                        for sub in [
+                            r"Cache\Cache_Data",
+                            "GPUCache",
+                            "Code Cache",
+                            "DawnGraphiteCache",
+                            "DawnWebGPUCache",
+                        ] {
+                            add(
+                                dir,
+                                exe,
+                                "AI",
+                                pkg.path().join(r"LocalCache\Roaming").join(dir).join(sub),
+                            );
+                        }
+                        // WebView2 / LocalState / INetCache (dipakai ChatGPT Windows Store modern)
+                        for sub in [
+                            r"LocalState\EBWebView\Default\Cache\Cache_Data",
+                            r"LocalState\EBWebView\Default\Code Cache",
+                            r"LocalState\EBWebView\Default\GPUCache",
+                            r"LocalCache\Local\OpenAI\ChatGPT\EBWebView\Default\Cache\Cache_Data",
+                            r"LocalCache\Local\EBWebView\Default\Cache\Cache_Data",
+                            r"AC\INetCache",
+                            "TempState",
+                        ] {
+                            add(dir, exe, "AI", pkg.path().join(sub));
                         }
                     }
                 }
@@ -383,6 +405,7 @@ fn rules(drives: &[String], profiles: &[String]) -> Vec<Rule> {
             ("Bruno", "bruno", "bruno.exe", "dev", "Developer"),
             ("GitKraken", "GitKraken", "gitkraken.exe", "dev", "Developer"),
             ("Antigravity / Gemini", "Antigravity", "antigravity.exe", "ai", "AI"),
+            ("Antigravity IDE", "Antigravity IDE", "antigravity.exe", "ai", "AI"),
             ("Cursor", "Cursor", "cursor.exe", "ai", "AI"),
             ("Windsurf", "Windsurf", "windsurf.exe", "ai", "AI"),
             ("Trae", "Trae", "trae.exe", "ai", "AI"),
@@ -408,6 +431,9 @@ fn rules(drives: &[String], profiles: &[String]) -> Vec<Rule> {
                 "Code Cache",
                 "CachedData",
                 "CachedExtensionVSIXs",
+                "DawnGraphiteCache",
+                "DawnWebGPUCache",
+                "GrShaderCache",
             ] {
                 add(app, exe, cat, roam.join(dir).join(sub));
             }
@@ -449,6 +475,9 @@ fn rules(drives: &[String], profiles: &[String]) -> Vec<Rule> {
     rules
 }
 fn running(exe: &str, set: &Option<HashSet<String>>) -> bool {
+    if exe.is_empty() {
+        return false;
+    }
     set.as_ref().is_none_or(|s| {
         s.contains(exe)
             || (exe == "cargo.exe" && s.contains("rustc.exe"))

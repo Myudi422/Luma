@@ -39,7 +39,8 @@
 ### 5. Startup Manager, System Tray, Single Instance & Auto-Update
 - Kelola program Startup pengguna & komputer (dengan UAC bila diperlukan).
 - **System Tray & Single Instance**: Menutup jendela menyembunyikan Luma ke System Tray (klik kanan tray → **Keluar (Force Close)**). Membuka `Luma.exe` ulang otomatis membangunkan jendela yang sudah berjalan.
-- **Auto-Update GitHub Releases**: Pengecekan versi terbaru otomatis di background dengan indikator **dot notifikasi** pada ikon informasi di sidebar bawah, serta fitur **Update Otomatis** langsung dari dalam aplikasi.
+- **Auto-Size Responsif**: Ukuran jendela non-fullscreen otomatis menyesuaikan resolusi & scaling layar laptop (termasuk layar kecil) dan memaksimalkan tanpa menutupi taskbar Windows.
+- **Auto-Update GitHub Releases (In-Popup)**: Pengecekan versi terbaru otomatis di background dengan indikator **dot notifikasi** pada ikon informasi (`ⓘ`) di sidebar bawah. Pengecekan, progress unduhan, catatan rilis (*release notes*), dan **Update Otomatis** berjalan langsung di dalam popup tanpa mengganggu halaman utama.
 
 ---
 

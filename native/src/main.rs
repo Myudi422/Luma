@@ -97,8 +97,6 @@ enum Work {
     RegCleaned(remove::CleanReport, Vec<remove::Leftover>, Vec<orphan::BackupEntry>),
     FolderDeleted(usize, String, remove::CleanReport),
     FoldersDeleted(Vec<usize>, remove::CleanReport),
-    UpdateChecked(updater::ReleaseInfo, bool),
-    UpdateApplied(String),
     Removed(String, Vec<remove::Leftover>, Option<String>),
     Left(String, Vec<remove::Leftover>, bool),
     DeepCleaned(String, remove::CleanReport),
@@ -137,6 +135,9 @@ struct State {
     leftover_chosen: HashSet<usize>,
     row_paths: Vec<String>,
     update_info: Option<updater::ReleaseInfo>,
+    update_modal: bool,
+    update_busy: bool,
+    update_status: String,
     prompt: Option<Prompt>,
     query: String,
     context_app: String,
@@ -218,7 +219,53 @@ impl State {
         w.set_needs_force(self.allow_force());
         w.set_prompt(self.prompt.is_some());
         w.set_leftover_mode(self.leftover_mode);
-        w.set_update_available(self.update_info.as_ref().is_some_and(|u| u.has_update));
+        w.set_app_version(updater::CURRENT_VERSION.into());
+        let has_upd = self.update_info.as_ref().is_some_and(|u| u.has_update);
+        w.set_update_available(has_upd);
+        w.set_update_modal(self.update_modal);
+        w.set_update_busy(self.update_busy);
+        w.set_update_title(
+            if let Some(u) = &self.update_info {
+                if u.has_update {
+                    format!("Pembaruan Tersedia ({})", u.tag)
+                } else {
+                    format!("Luma v{}", updater::CURRENT_VERSION)
+                }
+            } else {
+                format!("Luma v{}", updater::CURRENT_VERSION)
+            }
+            .into(),
+        );
+        w.set_update_status(
+            if self.update_status.is_empty() {
+                format!("Luma v{} terpasang.", updater::CURRENT_VERSION)
+            } else {
+                self.update_status.clone()
+            }
+            .into(),
+        );
+        w.set_update_notes(
+            if let Some(u) = &self.update_info {
+                if !u.notes.is_empty() {
+                    u.notes.clone()
+                } else if u.has_update {
+                    format!(
+                        "Versi terbaru {} siap diunduh dari GitHub Releases. Klik Update Otomatis untuk mengganti aplikasi secara langsung.",
+                        u.tag
+                    )
+                } else {
+                    "Pembersih cache harian/developer/AI, uninstaller + Deep Clean, analisis disk, dan Registry Error Cleaner native untuk Windows.".into()
+                }
+            } else {
+                "Pembersih cache harian/developer/AI, uninstaller + Deep Clean, analisis disk, dan Registry Error Cleaner native untuk Windows.".into()
+            }
+            .into(),
+        );
+        w.set_update_can_install(
+            self.update_info
+                .as_ref()
+                .is_some_and(|u| u.has_update && !u.download.is_empty()),
+        );
         if let Some(p) = &self.prompt {
             let (title, body, act, alt) = p.content();
             w.set_prompt_title(title.into());
@@ -692,7 +739,7 @@ impl State {
                     selection = if !self.status.is_empty() {
                         self.status.clone()
                     } else {
-                        "Luma 1.2.0   ·   Made with Slint".into()
+                        format!("Luma {}   ·   Made with Slint", updater::CURRENT_VERSION)
                     }
                 }
                 5 => {
@@ -1156,28 +1203,6 @@ impl State {
                             } else {
                                 self.status = "Folder terpilih tidak dapat dihapus (terkunci/dilindungi).".into();
                             }
-                        }
-                        Ok(Event::End(Ok(Work::UpdateChecked(info, open_modal)))) => {
-                            let has_new = info.has_update;
-                            self.update_info = Some(info.clone());
-                            if has_new {
-                                self.status = format!("Pembaruan baru {} tersedia di GitHub!", info.tag);
-                                if open_modal {
-                                    self.prompt = Some(Prompt::Update(info));
-                                }
-                            } else {
-                                self.status = format!(
-                                    "Luma v{} sudah merupakan versi terbaru.",
-                                    updater::CURRENT_VERSION
-                                );
-                                if open_modal {
-                                    self.prompt = Some(Prompt::About(Some(info)));
-                                }
-                            }
-                        }
-                        Ok(Event::End(Ok(Work::UpdateApplied(tag)))) => {
-                            self.record(format!("Memperbarui Luma ke {tag}"));
-                            let _ = slint::quit_event_loop();
                         }
                         Ok(Event::End(Ok(Work::Removed(n, leftovers, err)))) => {
                             self.apps.clear();
@@ -1796,6 +1821,65 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_cmd(move |id, i| {
         if let Some(w) = weak.upgrade() {
+            if id == 35 {
+                let mut s = state.borrow_mut();
+                match i {
+                    0 => {
+                        if !s.update_busy {
+                            s.update_modal = false;
+                        }
+                    }
+                    1 => {
+                        let url = s
+                            .update_info
+                            .as_ref()
+                            .map(|u| u.url.as_str())
+                            .unwrap_or(updater::REPO_URL);
+                        let _ = updater::open_url(url);
+                    }
+                    2 => {
+                        if !s.update_busy {
+                            s.update_busy = true;
+                            s.update_status = "Memeriksa pembaruan di GitHub…".into();
+                            let uw = w.as_weak();
+                            std::thread::spawn(move || {
+                                let res = updater::check_latest();
+                                updater::store_event(updater::UpdateEvent::Checked(res));
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(w) = uw.upgrade() {
+                                        w.invoke_cmd(36, 0);
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    3 => {
+                        if !s.update_busy {
+                            if let Some(info) = s.update_info.clone() {
+                                if !info.download.is_empty() {
+                                    s.update_busy = true;
+                                    s.update_status =
+                                        format!("Mengunduh Luma {} dari GitHub…", info.tag);
+                                    let uw = w.as_weak();
+                                    std::thread::spawn(move || {
+                                        let res = updater::download_and_apply(&info.download)
+                                            .map(|_| info.tag);
+                                        updater::store_event(updater::UpdateEvent::Applied(res));
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            if let Some(w) = uw.upgrade() {
+                                                w.invoke_cmd(36, 0);
+                                            }
+                                        });
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                s.render(&w);
+                return;
+            }
             let mut s = state.borrow_mut();
             if s.benchmark && !(id==2 && i==1 || id==5){return}
 s.cmd(id, i as usize);
@@ -1868,14 +1952,30 @@ if let Some(t) = stop.upgrade() {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
             if let Ok(info) = updater::check_latest() {
-                updater::store_cached(info);
+                updater::store_event(updater::UpdateEvent::Silent(info));
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = upd_weak.upgrade() {
-                        w.invoke_cmd(34, 0);
+                        w.invoke_cmd(36, 0);
                     }
                 });
             }
         });
+        // Auto-size & center jendela agar selalu pas dan tidak pernah over di laptop layar kecil
+        if let Some((wx, wy, ww, wh)) = windows::work_area(0, 0) {
+            let scale = ui.window().scale_factor().max(1.0);
+            let target_w = (1080.0 * scale)
+                .min((ww as f32) * 0.88)
+                .max((820.0 * scale).min(ww as f32)) as u32;
+            let target_h = (690.0 * scale)
+                .min((wh as f32) * 0.88)
+                .max((540.0 * scale).min(wh as f32)) as u32;
+            let px = wx + ((ww as i32 - target_w as i32) / 2).max(0);
+            let py = wy + ((wh as i32 - target_h as i32) / 2).max(0);
+            ui.window()
+                .set_size(slint::PhysicalSize::new(target_w, target_h));
+            ui.window()
+                .set_position(slint::PhysicalPosition::new(px, py));
+        }
         ui.show()?;
         slint::run_event_loop_until_quit()
     }

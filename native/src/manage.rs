@@ -24,8 +24,6 @@ pub enum Prompt {
     CleanLeftovers(String, Vec<remove::Leftover>),
     CleanRegistry(Vec<remove::Leftover>),
     ClearHistory,
-    About(Option<updater::ReleaseInfo>),
-    Update(updater::ReleaseInfo),
     Archive(String, bool, String),
     Restore(orphan::BackupEntry),
     Startup(String, String, bool),
@@ -148,49 +146,6 @@ impl Prompt {
                 "Bersihkan Riwayat".into(),
                 String::new(),
             ),
-            Self::About(info) => {
-                let status_line = match info {
-                    Some(r) if r.has_update => format!("Versi baru v{} tersedia!", r.version),
-                    Some(r) if !r.version.is_empty() => format!("Sudah menggunakan versi terbaru (v{}).", r.version),
-                    Some(_) => "Belum ada rilis publik di GitHub Releases.".into(),
-                    None => "Klik Cek Pembaruan untuk memeriksa rilis terbaru di GitHub.".into(),
-                };
-                (
-                    format!("Luma v{}", updater::CURRENT_VERSION),
-                    format!(
-                        "Pembersih cache, analisis penyimpanan, uninstaller + Deep Clean, dan Registry Cleaner native untuk Windows.\n\nRepositori Open-Source:\n{}\n\nStatus pembaruan:\n{status_line}",
-                        updater::REPO_URL
-                    ),
-                    "Cek Pembaruan".into(),
-                    "Buka GitHub".into(),
-                )
-            }
-            Self::Update(r) => {
-                let mut body = format!(
-                    "Versi terpasang: v{}\nVersi terbaru: {}\nRepositori: {}\n",
-                    updater::CURRENT_VERSION,
-                    r.tag,
-                    updater::REPO_URL
-                );
-                if !r.notes.is_empty() {
-                    body.push_str(&format!("\nCatatan rilis:\n{}", r.notes));
-                }
-                if r.download.is_empty() {
-                    body.push_str("\n\nAsset Luma.exe belum dilampirkan di rilis ini. Kamu bisa mengunduhnya langsung dari halaman GitHub Release.");
-                } else {
-                    body.push_str("\n\nUpdate Otomatis akan mengunduh Luma.exe terbaru, mengganti versi lama secara otomatis, lalu membuka kembali Luma.");
-                }
-                (
-                    format!("Pembaruan Tersedia ({})", r.tag),
-                    body,
-                    if r.download.is_empty() {
-                        "Buka GitHub Release".into()
-                    } else {
-                        "Update Otomatis".into()
-                    },
-                    "Buka GitHub".into(),
-                )
-            }
             Self::CleanLeftovers(name, items) => {
                 let files = items
                     .iter()
@@ -440,30 +395,6 @@ impl State {
                 self.prefs.history.clear();
                 self.save();
                 self.status = "Riwayat aktivitas dikosongkan.".into();
-            }
-            Prompt::About(_) => {
-                if alt {
-                    self.deleting = false;
-                    let _ = updater::open_url(updater::REPO_URL);
-                } else {
-                    self.deleting = false;
-                    self.status = "Memeriksa pembaruan di GitHub…".into();
-                    self.job(|_, _| Ok(Work::UpdateChecked(updater::check_latest()?, true)));
-                }
-            }
-            Prompt::Update(r) => {
-                if alt || r.download.is_empty() {
-                    self.deleting = false;
-                    let _ = updater::open_url(&r.url);
-                } else {
-                    let dl = r.download.clone();
-                    let tag = r.tag.clone();
-                    self.status = format!("Mengunduh Luma {tag} dari GitHub…");
-                    self.job(move |_, _| {
-                        updater::download_and_apply(&dl)?;
-                        Ok(Work::UpdateApplied(tag))
-                    });
-                }
             }
             Prompt::CleanLeftovers(name, items) => {
                 self.status = format!("Membersihkan sisa {name}…");
@@ -722,19 +653,46 @@ impl State {
                 }
             }
             33 => {
-                if let Some(info) = self.update_info.clone() {
-                    if info.has_update {
-                        self.prompt = Some(Prompt::Update(info));
-                    } else {
-                        self.prompt = Some(Prompt::About(Some(info)));
-                    }
-                } else {
-                    self.prompt = Some(Prompt::About(None));
+                self.update_modal = true;
+                if !self.update_busy && self.update_status.is_empty() {
+                    self.update_status = match &self.update_info {
+                        Some(r) if r.has_update => format!("Versi baru {} tersedia untuk dipasang!", r.tag),
+                        Some(r) if !r.version.is_empty() => format!("Luma v{} sudah merupakan versi terbaru.", updater::CURRENT_VERSION),
+                        _ => "Klik Cek Pembaruan untuk memeriksa rilis terbaru di GitHub.".into(),
+                    };
                 }
             }
-            34 => {
-                if let Some(info) = updater::take_cached() {
-                    self.update_info = Some(info);
+            36 => {
+                if let Some(ev) = updater::take_event() {
+                    self.update_busy = false;
+                    match ev {
+                        updater::UpdateEvent::Silent(info) => {
+                            if info.has_update {
+                                self.update_status = format!("Versi baru {} tersedia untuk dipasang!", info.tag);
+                            }
+                            self.update_info = Some(info);
+                        }
+                        updater::UpdateEvent::Checked(Ok(info)) => {
+                            self.update_status = if info.has_update {
+                                format!("Versi baru {} tersedia! Klik Update Otomatis.", info.tag)
+                            } else if !info.version.is_empty() {
+                                format!("Luma v{} sudah merupakan versi terbaru.", updater::CURRENT_VERSION)
+                            } else {
+                                "Belum ada rilis publik di GitHub Releases.".into()
+                            };
+                            self.update_info = Some(info);
+                        }
+                        updater::UpdateEvent::Checked(Err(e)) => {
+                            self.update_status = e;
+                        }
+                        updater::UpdateEvent::Applied(Ok(tag)) => {
+                            self.record(format!("Memperbarui Luma ke {tag}"));
+                            let _ = slint::quit_event_loop();
+                        }
+                        updater::UpdateEvent::Applied(Err(e)) => {
+                            self.update_status = e;
+                        }
+                    }
                 }
             }
             _ => {}

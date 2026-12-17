@@ -172,7 +172,7 @@ component DiskLine inherits Rectangle {
 
 export component MainWindow inherits Window {
     title:"Luma"; icon:@image-url("logo.png"); no-frame:true;
-    preferred-width:1160px; preferred-height:770px; min-width:870px; min-height:610px;
+    preferred-width:1080px; preferred-height:690px; min-width:820px; min-height:540px;
     default-font-family:"Segoe UI"; background:#fbf6fa;
 
     in property <[Drive]> drives;
@@ -210,7 +210,14 @@ export component MainWindow inherits Window {
     in property <string> prompt-action;
     in property <string> prompt-alt;
     in property <bool> leftover-mode;
+    in property <string> app-version;
     in property <bool> update-available;
+    in property <bool> update-modal;
+    in property <bool> update-busy;
+    in property <string> update-title;
+    in property <string> update-status;
+    in property <string> update-notes;
+    in property <bool> update-can-install;
     in property <bool> needs-force;
     in property <bool> force;
     in-out property <string> hover-hint;
@@ -296,7 +303,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left:10px; padding-right:8px; spacing:6px;
                     Label {
-                        text:root.update-available ? "Luma · Update baru" : "Luma · v1.2.0";
+                        text:root.update-available ? "Luma · Update baru" : ("Luma · v" + root.app-version);
                         font-size:11.5px;
                         font-weight:root.update-available ? 650 : 500;
                         color:root.update-available ? #8433b5 : #847496;
@@ -557,7 +564,7 @@ export component MainWindow inherits Window {
                                 TextInput {
                                     x:0; width:100%; height:100%; text <=> root.query;
                                     single-line:true; color:#2c2140; font-size:13.5px; vertical-alignment:center;
-                                    enabled:!root.prompt && !root.welcome && !root.reviewing;
+                                    enabled:!root.prompt && !root.welcome && !root.reviewing && !root.update-modal;
                                     edited=>{ root.search(self.text); }
                                 }
                             }
@@ -805,6 +812,79 @@ export component MainWindow inherits Window {
                     if root.page == 2 && root.filter != "Pilih drive" && root.rows.length > 0: Action { width:146px; height:38px; caption:"Hapus terpilih"; accent:true; disabled:root.selection == ""; hit=>{ root.cmd(32, 0); } }
                     if root.page == 6 && root.reg-tab == 0 && root.rows.length > 0: Action { width:112px; height:38px; caption:"Pilih semua"; active:true; hit=>{ root.cmd(27, 0); } }
                     if root.page == 6 && root.reg-tab == 0 && root.rows.length > 0: Action { width:146px; height:38px; caption:"Hapus terpilih"; accent:true; disabled:root.selection == ""; hit=>{ root.cmd(28, 0); } }
+                }
+            }
+        }
+    }
+
+    // Dialog Pembaruan & Informasi Luma (semua proses & progress tetap di dalam popup)
+    if root.update-modal: Rectangle {
+        background:#2c174066; TouchArea {}
+        Rectangle {
+            width:min(620px, root.width - 48px); height:min(440px, root.height - 48px);
+            background:#fffcff; border-radius:26px;
+            border-width:1px; border-color:#eee0f6;
+            drop-shadow-color:#26123b38; drop-shadow-blur:28px; drop-shadow-offset-y:12px;
+            VerticalLayout {
+                padding:28px; spacing:14px;
+                HorizontalLayout {
+                    spacing:12px; height:44px;
+                    Image { source:@image-url("logo.png"); width:40px; image-fit:contain; }
+                    VerticalLayout {
+                        horizontal-stretch:1; alignment:center; spacing:2px;
+                        Label { text:root.update-title; font-size:20px; font-weight:750; color:#2a1f3e; }
+                        Label { text:"Open-Source · github.com/Myudi422/Luma"; font-size:12px; color:#7b6b8c; }
+                    }
+                    if root.update-available: VerticalLayout {
+                        alignment:center;
+                        Badge { text:"Update Baru"; kind:3; }
+                    }
+                }
+                Rectangle {
+                    height:root.update-busy ? 58px : 44px; border-radius:13px;
+                    background:#f6ecfd; border-width:1px; border-color:#e8d3f6;
+                    VerticalLayout {
+                        padding-left:14px; padding-right:14px; padding-top:9px; padding-bottom:9px; spacing:8px; alignment:center;
+                        Label { text:root.update-status; font-size:13px; font-weight:650; color:#692c94; }
+                        if root.update-busy: Rectangle {
+                            height:6px; border-radius:3px; background:#e7d3f5; clip:true;
+                            Rectangle {
+                                x:((mod(animation-tick() / 1ms, 1300) / 1300) * (parent.width + 110px)) - 110px;
+                                y:0; width:110px; height:6px; border-radius:3px;
+                                background:@linear-gradient(90deg,#f581ac,#7f3ec6);
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch:1; border-radius:16px; background:#f9f3fc; border-width:1px; border-color:#efe2f6;
+                    VerticalLayout {
+                        padding:16px; spacing:6px;
+                        Label { text:"Catatan Rilis & Info"; font-size:12px; font-weight:700; color:#7c6a8f; }
+                        Label {
+                            vertical-stretch:1; text:root.update-notes;
+                            wrap:word-wrap; color:#4f4260; font-size:13px; vertical-alignment:top;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    height:40px; spacing:8px;
+                    Action { caption:"Tutup"; active:true; disabled:root.update-busy; hit=>{ root.cmd(35, 0); } }
+                    Action { caption:"Buka GitHub"; active:true; hit=>{ root.cmd(35, 1); } }
+                    Rectangle { horizontal-stretch:1; }
+                    if !root.update-can-install: Action {
+                        caption:"Cek Pembaruan"; accent:true; disabled:root.update-busy;
+                        glyph:@image-url("refresh-cw.svg");
+                        hit=>{ root.cmd(35, 2); }
+                    }
+                    if root.update-can-install: Action {
+                        caption:"Cek Ulang"; active:true; disabled:root.update-busy;
+                        hit=>{ root.cmd(35, 2); }
+                    }
+                    if root.update-can-install: Action {
+                        caption:"Update Otomatis"; accent:true; disabled:root.update-busy;
+                        hit=>{ root.cmd(35, 3); }
+                    }
                 }
             }
         }

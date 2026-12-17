@@ -6,16 +6,22 @@ use std::{
     sync::Mutex,
 };
 
-static CACHED_UPDATE: Mutex<Option<ReleaseInfo>> = Mutex::new(None);
+pub enum UpdateEvent {
+    Silent(ReleaseInfo),
+    Checked(Result<ReleaseInfo, String>),
+    Applied(Result<String, String>),
+}
 
-pub fn store_cached(info: ReleaseInfo) {
-    if let Ok(mut g) = CACHED_UPDATE.lock() {
-        *g = Some(info);
+static UPDATE_EVENT: Mutex<Option<UpdateEvent>> = Mutex::new(None);
+
+pub fn store_event(ev: UpdateEvent) {
+    if let Ok(mut g) = UPDATE_EVENT.lock() {
+        *g = Some(ev);
     }
 }
 
-pub fn take_cached() -> Option<ReleaseInfo> {
-    CACHED_UPDATE.lock().ok().and_then(|mut g| g.take())
+pub fn take_event() -> Option<UpdateEvent> {
+    UPDATE_EVENT.lock().ok().and_then(|mut g| g.take())
 }
 
 pub const REPO: &str = "Myudi422/Luma";

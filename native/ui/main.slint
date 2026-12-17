@@ -1,0 +1,877 @@
+import { ListView } from "std-widgets.slint";
+export struct Drive { name:string, free:string, ratio:float, picked:bool }
+export struct Row {
+    icon:image,
+    title:string,
+    detail:string,
+    size:string,
+    badge:string,
+    badge-kind:int,
+    can-open:bool,
+    can-clean:bool,
+    checked:bool,
+    disabled:bool,
+    ratio:float,
+}
+
+component Label inherits Text {
+    color:#2b223d; font-size:14px; vertical-alignment:center;
+    overflow:elide; wrap:no-wrap;
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    height:22px; border-radius:7px;
+    background:
+        kind == 2 ? #fff1d6 :
+        kind == 3 ? #fde6ef :
+        kind == 4 ? #e5f7ed : #f1e4fb;
+    HorizontalLayout {
+        padding-left:8px; padding-right:8px;
+        Text {
+            text:root.text;
+            font-size:11px;
+            font-weight:650;
+            vertical-alignment:center;
+            color:
+                root.kind == 2 ? #9a5700 :
+                root.kind == 3 ? #ae2057 :
+                root.kind == 4 ? #1d7548 : #6f319c;
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback hit;
+    height:34px; border-radius:10px;
+    border-width:1px;
+    border-color:selected ? #7f3ec6 : #e7d8f3;
+    background:selected ? #7f3ec6 : mouse.has-hover ? #f1e4fb : #ffffff;
+    animate background { duration: 100ms; }
+    HorizontalLayout {
+        padding-left:13px; padding-right:13px;
+        Text {
+            text:root.text;
+            font-size:12.5px;
+            font-weight:selected ? 650 : 600;
+            vertical-alignment:center;
+            color:root.selected ? white : #5c4b70;
+        }
+    }
+    mouse:=TouchArea { mouse-cursor:pointer; clicked=>{ root.hit(); } }
+}
+
+component Action inherits Rectangle {
+    in property <string> caption;
+    in property <image> glyph;
+    in property <bool> accent;
+    in property <bool> active;
+    in property <bool> disabled;
+    in property <bool> danger;
+    callback hit;
+    callback entered;
+    callback exited;
+    height:38px; min-width:36px; border-radius:11px;
+    opacity:disabled ? 0.45 : 1;
+    border-width:(!accent && active) ? 1px : 0px;
+    border-color:#e5d2f3;
+    background:
+        accent ? (mouse.has-hover ? #6e31a8 : #7f3ec6) :
+        mouse.has-hover ? (danger ? #ffc8d3 : #eadbf8) :
+        active ? #f5ebfc : transparent;
+    animate background { duration: 110ms; }
+    HorizontalLayout {
+        padding-left:root.caption == "" ? 0px : 12px;
+        padding-right:root.caption == "" ? 0px : 12px;
+        spacing:root.caption == "" ? 0px : 7px;
+        alignment:center;
+        if root.glyph.width > 0: Image {
+            source:root.glyph; width:17px; image-fit:contain;
+            colorize:root.accent ? white : root.danger && mouse.has-hover ? #a8173c : #764296;
+        }
+        if root.caption != "": Label {
+            text:root.caption; font-size:13px; font-weight:600;
+            color:root.accent ? white : root.active ? #6c2f97 : #524566;
+        }
+    }
+    mouse:=TouchArea {
+        enabled:!root.disabled; mouse-cursor:pointer;
+        clicked=>{ root.hit(); }
+        changed has-hover => {
+            if self.has-hover { root.entered(); } else { root.exited(); }
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    horizontal-stretch:1;
+    in property <color> top-color;
+    in property <color> bottom-color;
+    in property <image> symbol;
+    in property <string> label;
+    in property <string> amount;
+    in property <string> link;
+    callback hit;
+    border-radius:26px; background:@linear-gradient(155deg,top-color,bottom-color);
+    drop-shadow-color:#44245224; drop-shadow-blur:18px; drop-shadow-offset-y:8px;
+    Rectangle {
+        border-radius:26px; clip:true;
+        Rectangle { x:parent.width * 0.25; y:parent.height * 0.26; width:parent.width * 1.5; height:parent.width * 1.5; border-radius:self.width / 2; background:#ffffff14; }
+        Rectangle { x:-parent.width * 0.62; y:parent.height * 0.43; width:parent.width * 1.7; height:parent.width * 1.7; border-radius:self.width / 2; background:#29114d18; }
+    }
+    VerticalLayout {
+        x:0; y:0; width:100%; height:100%; padding:root.width < 230px ? 16px : 22px;
+        HorizontalLayout {
+            Rectangle {
+                width:42px; height:42px; border-radius:21px; background:white;
+                Image { width:22px; height:22px; image-fit:contain; source:root.symbol; colorize:root.bottom-color; }
+            }
+            Rectangle { horizontal-stretch:1; }
+            Image { width:19px; height:42px; image-fit:contain; source:@image-url("arrow-right.svg"); colorize:white; }
+        }
+        Rectangle { vertical-stretch:1; }
+        Label { text:root.label; color:#ffffffeb; font-weight:600; font-size:13px; }
+        Label { text:root.amount; color:white; font-weight:750; font-size:min(38px, root.width / 7px * 1px); }
+        Rectangle { vertical-stretch:1; }
+        Label { text:root.link; color:#ffffffeb; font-weight:600; font-size:13px; }
+    }
+    Rectangle { background:mouse.has-hover ? #ffffff16 : transparent; border-radius:26px; animate background { duration: 120ms; } }
+    mouse:=TouchArea { mouse-cursor:pointer; clicked=>{ root.hit(); } }
+}
+
+component Panel inherits Rectangle {
+    background:#fffffffa; border-radius:22px;
+    border-width:1px; border-color:#efe4f6;
+    drop-shadow-color:#3b20540e; drop-shadow-blur:14px; drop-shadow-offset-y:4px;
+}
+
+component DiskLine inherits Rectangle {
+    in property <Drive> item;
+    callback hit;
+    height:52px; border-radius:12px;
+    background:mouse.has-hover ? #f6ecfa : transparent;
+    animate background { duration: 100ms; }
+    VerticalLayout {
+        padding:8px; spacing:6px;
+        HorizontalLayout {
+            spacing:8px;
+            Image { source:@image-url("hard-drive.svg"); width:16px; image-fit:contain; colorize:#8545a6; }
+            Label { text:root.item.name; font-weight:650; font-size:14px; }
+            Label { text:root.item.free; font-size:12px; color:#6e617c; horizontal-alignment:right; horizontal-stretch:1; }
+        }
+        Rectangle {
+            height:6px; background:#efe3f4; border-radius:3px;
+            Rectangle { x:0; width:parent.width * root.item.ratio; background:@linear-gradient(90deg,#f581ac,#8449cd); border-radius:3px; }
+        }
+    }
+    mouse:=TouchArea { mouse-cursor:pointer; clicked=>{ root.hit(); } }
+}
+
+export component MainWindow inherits Window {
+    title:"Luma"; icon:@image-url("logo.png"); no-frame:true;
+    preferred-width:1160px; preferred-height:770px; min-width:870px; min-height:610px;
+    default-font-family:"Segoe UI"; background:#fbf6fa;
+
+    in property <[Drive]> drives;
+    in property <[Row]> rows;
+    in property <[Row]> recent-activities;
+    in property <string> total-free;
+    in property <string> active-profiles;
+    in property <int> page;
+    in property <int> reg-tab;
+    in property <int> cat-index;
+    in property <string> headline;
+    in property <string> subtitle;
+    in property <string> drive-name;
+    in property <string> disk-percent;
+    in property <string> cache-total;
+    in property <string> startup-count;
+    in property <string> status;
+    in property <string> selection;
+    in property <string> filter;
+    in property <string> sort;
+    in property <bool> busy;
+    in property <bool> deleting;
+    in property <bool> reviewing;
+    in property <bool> welcome;
+    in property <bool> dev;
+    in property <bool> ai;
+    in property <string> category;
+    in property <string> minimum;
+    in property <string> pending;
+    in-out property <string> query;
+    in property <int> count;
+    in property <bool> prompt;
+    in property <string> prompt-title;
+    in property <string> prompt-body;
+    in property <string> prompt-action;
+    in property <string> prompt-alt;
+    in property <bool> leftover-mode;
+    in property <bool> update-available;
+    in property <bool> needs-force;
+    in property <bool> force;
+    in-out property <string> hover-hint;
+
+    callback search(string);
+    callback related(string);
+    callback open-path(int);
+    callback folder-action(int);
+    callback toggle-folder(int);
+    callback cmd(int,int);
+    callback frame(int);
+
+    private property <length> sidebar:min(248px, max(194px, self.width * 0.19));
+    private property <length> pad:min(52px, max(20px, self.width * 0.032));
+
+    // Titlebar bersih (tanpa logo pojok kiri duplikat, 3 tombol kontrol)
+    Rectangle {
+        x:0; y:0; width:100%; height:38px;
+        background:@linear-gradient(90deg,#ffffff,#fdf2f7);
+        HorizontalLayout {
+            padding-right:6px; padding-top:1px; padding-bottom:1px;
+            Rectangle {
+                horizontal-stretch:1;
+                TouchArea {
+                    pointer-event(ev)=>{ if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left { root.frame(0); } }
+                    double-clicked=>{ root.frame(2); }
+                }
+            }
+            for ic[i] in [@image-url("minus.svg"), @image-url("square.svg"), @image-url("x.svg")]: Action {
+                width:42px; height:36px; glyph:ic; danger:i == 2;
+                hit=>{ root.frame(i + 1); }
+                entered=>{ root.hover-hint = i == 0 ? "Perkecil jendela" : i == 1 ? "Perbesar / kembalikan jendela" : "Sembunyikan ke System Tray (klik kanan tray untuk keluar)"; }
+                exited=>{ root.hover-hint = ""; }
+            }
+        }
+        Rectangle { x:0; y:parent.height - 1px; width:100%; height:1px; background:#efe3f4; }
+    }
+
+    // Sidebar
+    Rectangle {
+        x:0; y:38px; width:root.sidebar; height:root.height - 38px;
+        background:@linear-gradient(175deg,#ffffff,#fff3f7);
+        VerticalLayout {
+            padding:14px; spacing:3px;
+            HorizontalLayout {
+                height:52px; spacing:10px; padding-left:8px;
+                Image { source:@image-url("logo.png"); width:40px; image-fit:contain; }
+                Label { text:"Luma"; font-weight:750; font-size:26px; horizontal-stretch:1; color:#2b1f40; }
+            }
+            Label { text:"   MENU UTAMA"; color:#8a7b96; font-size:11px; font-weight:650; height:30px; }
+            for n[i] in ["Ringkasan","Pembersih","Penyimpanan","Startup","Pengaturan","Aplikasi","Registry","Riwayat"]: Rectangle {
+                height:min(42px, root.height * 0.056); border-radius:12px;
+                background:root.page == i ? #f1e4f9 : nav.has-hover ? #f9f1fb : transparent;
+                animate background { duration: 100ms; }
+                if root.page == i: Rectangle {
+                    x:4px; y:(parent.height - 20px) / 2; width:3.5px; height:20px; border-radius:2px; background:#8433b5;
+                }
+                HorizontalLayout {
+                    padding-left:15px; padding-right:10px; spacing:11px;
+                    Image {
+                        width:18px; image-fit:contain;
+                        source:[@image-url("layout-grid.svg"), @image-url("sparkles.svg"), @image-url("hard-drive.svg"), @image-url("power.svg"), @image-url("settings.svg"), @image-url("package.svg"), @image-url("database-backup.svg"), @image-url("rotate-ccw-clock.svg")][i];
+                        colorize:root.page == i ? #822fb3 : #736283;
+                    }
+                    Label {
+                        text:n; horizontal-stretch:1;
+                        font-weight:root.page == i ? 650 : 550; font-size:14px;
+                        color:root.page == i ? #742c99 : #5a4e6e;
+                    }
+                }
+                nav:=TouchArea { enabled:!root.busy; mouse-cursor:pointer; clicked=>{ root.cmd(0, i); } }
+            }
+            Rectangle { vertical-stretch:1; }
+            Rectangle { height:1px; background:#f0e4f5; }
+            ListView {
+                height:min(156px, max(54px, min(root.height - 548px, root.drives.length * 54px)));
+                for d[i] in root.drives: DiskLine { item:d; hit=>{ root.cmd(3, i); } }
+            }
+            Rectangle {
+                height:32px; border-radius:10px;
+                background:ver-touch.has-hover ? #f4e8fb : transparent;
+                animate background { duration: 100ms; }
+                HorizontalLayout {
+                    padding-left:10px; padding-right:8px; spacing:6px;
+                    Label {
+                        text:root.update-available ? "Luma · Update baru" : "Luma · v1.2.0";
+                        font-size:11.5px;
+                        font-weight:root.update-available ? 650 : 500;
+                        color:root.update-available ? #8433b5 : #847496;
+                        horizontal-stretch:1;
+                    }
+                    Rectangle {
+                        width:24px;
+                        Image {
+                            source:@image-url("info.svg");
+                            width:16px; height:16px; image-fit:contain;
+                            colorize:root.update-available ? #8433b5 : #8b7a9c;
+                        }
+                        if root.update-available: Rectangle {
+                            x:14px; y:4px; width:8px; height:8px; border-radius:4px;
+                            background:#e63973; border-width:1.5px; border-color:#fff5f9;
+                        }
+                    }
+                }
+                ver-touch:=TouchArea {
+                    mouse-cursor:pointer;
+                    clicked=>{ root.cmd(33, 0); }
+                    changed has-hover => {
+                        if self.has-hover {
+                            root.hover-hint = root.update-available
+                                ? "Versi baru Luma tersedia! Klik untuk update otomatis"
+                                : "Tentang Luma & cek pembaruan GitHub";
+                        } else {
+                            root.hover-hint = "";
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { x:parent.width - 1px; y:0; width:1px; height:100%; background:#efe3f4; }
+    }
+
+    // Area Konten Utama
+    Rectangle {
+        x:root.sidebar; y:38px; width:root.width - root.sidebar; height:root.height - 38px;
+        background:@linear-gradient(180deg,#fffbfd,#fce1ef 44%,#f6f3fa 82%);
+        VerticalLayout {
+            padding:root.pad; padding-top:16px; padding-bottom:14px; spacing:10px;
+
+            // Breadcrumb & Aksi Ikon Ringkas
+            HorizontalLayout {
+                height:36px; spacing:8px;
+                Label { text:"Windows   /   " + root.drive-name; font-size:12.5px; color:#8348a3; font-weight:650; }
+                Rectangle { horizontal-stretch:1; }
+                if root.page == 3 || (root.page == 5 && !root.leftover-mode): Action {
+                    width:36px; height:36px; glyph:@image-url("settings.svg"); active:true;
+                    hit=>{ root.cmd(17, 0); }
+                    entered=>{ root.hover-hint = "Buka Pengaturan Windows"; }
+                    exited=>{ root.hover-hint = ""; }
+                }
+                Action {
+                    width:36px; height:36px; glyph:@image-url("refresh-cw.svg"); active:true; disabled:root.busy;
+                    hit=>{ root.cmd(1, 0); }
+                    entered=>{ root.hover-hint = "Perbarui daftar"; }
+                    exited=>{ root.hover-hint = ""; }
+                }
+            }
+
+            // Header Halaman
+            HorizontalLayout {
+                spacing:10px; height:58px;
+                VerticalLayout {
+                    horizontal-stretch:1; spacing:2px; alignment:center;
+                    Label { text:root.headline; font-size:29px; font-weight:750; color:#271d3a; }
+                    Label { text:root.subtitle; font-size:13.5px; color:#685b78; }
+                }
+                if root.page <= 1 && !root.busy: VerticalLayout {
+                    alignment:center;
+                    Action { width:122px; height:38px; glyph:@image-url("layers.svg"); caption:"Deep Scan"; active:true; hit=>{ root.cmd(2, 1); } }
+                }
+                if root.page <= 1 && !root.busy: VerticalLayout {
+                    alignment:center;
+                    Action { width:138px; height:38px; glyph:@image-url("scan-line.svg"); caption:"Pindai cache"; accent:true; hit=>{ root.cmd(2, 0); } }
+                }
+                if root.page == 5 && !root.leftover-mode && !root.busy: VerticalLayout {
+                    alignment:center;
+                    Action { width:156px; height:38px; glyph:@image-url("layers.svg"); caption:"Pindai Sisa Lama"; accent:true; hit=>{ root.cmd(25, 0); } }
+                }
+                if root.page == 6 && !root.busy: VerticalLayout {
+                    alignment:center;
+                    Action { width:152px; height:38px; glyph:@image-url("scan-line.svg"); caption:"Pindai Registry"; accent:true; hit=>{ root.cmd(29, 0); } }
+                }
+                if root.page == 7 && !root.busy && root.count > 0: VerticalLayout {
+                    alignment:center;
+                    Action { width:158px; height:38px; glyph:@image-url("broom.svg"); caption:"Bersihkan Riwayat"; active:true; danger:true; hit=>{ root.cmd(30, 0); } }
+                }
+            }
+
+            // Dashboard (Page 0)
+            if root.page == 0 && !root.busy: VerticalLayout {
+                spacing:18px;
+                HorizontalLayout {
+                    spacing:min(22px, root.width * 0.015); height:min(330px, root.height * 0.31);
+                    Rectangle { horizontal-stretch:1; Card { width:100%; height:parent.height - 24px; top-color:#ff9993; bottom-color:#be275c; label:"Drive " + root.drive-name + " terpakai"; amount:root.disk-percent; link:"Kelola drive"; symbol:@image-url("hard-drive.svg"); hit=>{ root.cmd(0, 2); } } }
+                    Card { horizontal-stretch:1.15; top-color:#f394ad; bottom-color:#6625cc; label:"Cache terdeteksi"; amount:root.cache-total; link:"Tinjau cache"; symbol:@image-url("sparkles.svg"); hit=>{ root.cmd(0, 1); } }
+                    Rectangle { horizontal-stretch:1; Card { width:100%; height:parent.height - 24px; top-color:#46b8ed; bottom-color:#1351a2; label:"Startup aktif"; amount:root.startup-count; link:"Lihat daftar"; symbol:@image-url("power.svg"); hit=>{ root.cmd(0, 3); } } }
+                }
+                HorizontalLayout {
+                    spacing:16px; vertical-stretch:1;
+                    Panel {
+                        min-width:270px; horizontal-stretch:1;
+                        VerticalLayout {
+                            padding:16px; spacing:10px;
+                            HorizontalLayout {
+                                height:26px; spacing:8px;
+                                Label { text:"Drive saya"; font-size:17px; font-weight:700; horizontal-stretch:1; }
+                                Label { text:root.total-free; font-size:12px; font-weight:650; color:#7c38b5; }
+                            }
+                            ListView {
+                                vertical-stretch:1;
+                                for d[i] in root.drives: DiskLine { item:d; hit=>{ root.cmd(3, i); } }
+                            }
+                            Rectangle {
+                                height:40px; border-radius:11px; background:#f8f1fc; border-width:1px; border-color:#eee0f6;
+                                HorizontalLayout {
+                                    padding-left:12px; padding-right:12px; spacing:8px;
+                                    Label { text:"Profil"; font-size:12px; color:#786888; }
+                                    Label { text:root.active-profiles; font-size:12px; font-weight:650; color:#6c2f97; horizontal-alignment:right; horizontal-stretch:1; }
+                                }
+                            }
+                            HorizontalLayout {
+                                height:36px; spacing:8px;
+                                Action { horizontal-stretch:1; height:36px; active:true; caption:"Analisis"; glyph:@image-url("hard-drive.svg"); hit=>{ root.cmd(0, 2); } }
+                                Action { horizontal-stretch:1; height:36px; active:true; caption:"Sisa Lama"; glyph:@image-url("layers.svg"); hit=>{ root.cmd(0, 5); root.cmd(25, 0); } }
+                            }
+                        }
+                    }
+                    Panel {
+                        horizontal-stretch:1.35;
+                        VerticalLayout {
+                            padding:16px; spacing:9px;
+                            HorizontalLayout {
+                                height:26px;
+                                Label { text:"Aktivitas Terbaru"; font-size:17px; font-weight:700; horizontal-stretch:1; }
+                                Action { height:26px; caption:"Lihat semua"; active:true; hit=>{ root.cmd(0, 7); } }
+                            }
+                            if root.recent-activities.length == 0: VerticalLayout {
+                                vertical-stretch:1; alignment:center; spacing:6px;
+                                Label { text:"Belum ada aktivitas pada perangkat ini."; color:#776885; horizontal-alignment:center; }
+                                Label { text:"Mulai dengan Pindai Cache, Deep Clean, atau cek Registry Error di bawah."; font-size:12.5px; color:#9082a0; horizontal-alignment:center; wrap:word-wrap; }
+                            }
+                            if root.recent-activities.length > 0: VerticalLayout {
+                                vertical-stretch:1; spacing:6px;
+                                for act in root.recent-activities: Rectangle {
+                                    height:38px; border-radius:10px; background:#faf6fd; border-width:1px; border-color:#f1e6f8;
+                                    HorizontalLayout {
+                                        padding-left:10px; padding-right:10px; spacing:8px;
+                                        if act.badge != "": VerticalLayout {
+                                            alignment:center;
+                                            Badge { text:act.badge; kind:act.badge-kind; }
+                                        }
+                                        Label { text:act.title; min-width:0px; horizontal-stretch:1; font-size:12.5px; font-weight:600; color:#312545; }
+                                        Label { text:act.size; font-size:11px; color:#847494; }
+                                    }
+                                }
+                                Rectangle { vertical-stretch:1; }
+                            }
+                            HorizontalLayout {
+                                height:36px; spacing:8px;
+                                Action { horizontal-stretch:1; height:36px; accent:true; caption:"Uninstall & Deep Clean"; glyph:@image-url("package.svg"); hit=>{ root.cmd(0, 5); } }
+                                Action { horizontal-stretch:1; height:36px; active:true; caption:"Registry Error"; glyph:@image-url("database-backup.svg"); hit=>{ root.cmd(0, 6); } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Loading / Busy State dengan animasi interaktif
+            if root.busy: Panel {
+                VerticalLayout {
+                    alignment:center; spacing:18px; padding:32px;
+                    HorizontalLayout {
+                        alignment:center;
+                        Rectangle {
+                            width:86px; height:86px; border-radius:43px;
+                            background:@linear-gradient(145deg,#f698ba,#7f3ec6);
+                            drop-shadow-color:#7f3ec640; drop-shadow-blur:22px; drop-shadow-offset-y:6px;
+                            Image { source:@image-url("broom.svg"); width:38px; height:38px; image-fit:contain; colorize:white; }
+                        }
+                    }
+                    Label { text:root.status; horizontal-alignment:center; font-size:15.5px; font-weight:650; color:#2b1f40; }
+                    HorizontalLayout {
+                        alignment:center;
+                        Rectangle {
+                            width:240px; height:7px; border-radius:4px; background:#efe3f7; clip:true;
+                            Rectangle {
+                                x:((mod(animation-tick() / 1ms, 1400) / 1400) * 320px) - 80px;
+                                y:0; width:96px; height:7px; border-radius:4px;
+                                background:@linear-gradient(90deg,#f581ac,#7f3ec6);
+                            }
+                        }
+                    }
+                    if !root.deleting: HorizontalLayout { alignment:center; Action { caption:"Batalkan"; active:true; width:124px; hit=>{ root.cmd(5, 0); } } }
+                }
+            }
+
+            // Halaman List (Pages 1..7)
+            if root.page > 0 && !root.busy: VerticalLayout {
+                spacing:9px;
+
+                // Filter Chips Kategori Jelas untuk Pembersih (Harian, Developer, AI, Deep Scan)
+                if root.page == 1: HorizontalLayout {
+                    height:34px; spacing:7px;
+                    for label[i] in ["Semua", "Harian", "Developer", "AI", "Deep Scan"]: Chip {
+                        text:label; selected:root.cat-index == i;
+                        hit=>{ root.cmd(26, i); }
+                    }
+                    Rectangle { horizontal-stretch:1; }
+                }
+
+                // Filter Chips Sumber untuk Aplikasi
+                if root.page == 5 && !root.leftover-mode: HorizontalLayout {
+                    height:34px; spacing:7px;
+                    for label[i] in ["Semua", "Desktop", "Menu Start", "Paket Windows"]: Chip {
+                        text:label; selected:root.cat-index == i;
+                        hit=>{ root.cmd(26, i); }
+                    }
+                    Rectangle { horizontal-stretch:1; }
+                }
+
+                // Segmented Tab untuk Halaman Registry (Registry Error vs Cadangan & Pulihkan)
+                if root.page == 6: HorizontalLayout {
+                    height:36px; spacing:8px;
+                    Chip { text:"Registry Error"; selected:root.reg-tab == 0; hit=>{ root.cmd(24, 0); } }
+                    Chip { text:"Cadangan & Pulihkan"; selected:root.reg-tab == 1; hit=>{ root.cmd(24, 1); } }
+                    Rectangle { horizontal-stretch:1; }
+                }
+
+                // Filter Chips untuk Halaman Riwayat
+                if root.page == 7: HorizontalLayout {
+                    height:34px; spacing:7px;
+                    for label[i] in ["Semua", "Pembersihan", "Aplikasi", "Registry", "Sistem"]: Chip {
+                        text:label; selected:root.cat-index == i;
+                        hit=>{ root.cmd(26, i); }
+                    }
+                    Rectangle { horizontal-stretch:1; }
+                }
+
+                // Baris Pencarian & Kontrol Ringkas (Ikon untuk aksi sekunder agar tidak penuh tombol)
+                if root.page != 4: HorizontalLayout {
+                    height:38px; spacing:7px;
+                    Rectangle {
+                        horizontal-stretch:1; border-radius:11px; background:#ffffff; border-width:1px; border-color:#eadcf2;
+                        HorizontalLayout {
+                            padding-left:12px; padding-right:8px; spacing:7px;
+                            Image { source:@image-url("search.svg"); width:16px; image-fit:contain; colorize:#896799; }
+                            Rectangle {
+                                horizontal-stretch:1; clip:true;
+                                if root.query == "": Label {
+                                    x:0; width:100%; height:100%;
+                                    text:root.page == 5 ? (root.leftover-mode ? "Filter sisa berkas atau registry" : "Cari aplikasi atau penerbit") : "Cari nama atau lokasi";
+                                    color:#8c7c99; font-size:13.5px;
+                                }
+                                TextInput {
+                                    x:0; width:100%; height:100%; text <=> root.query;
+                                    single-line:true; color:#2c2140; font-size:13.5px; vertical-alignment:center;
+                                    enabled:!root.prompt && !root.welcome && !root.reviewing;
+                                    edited=>{ root.search(self.text); }
+                                }
+                            }
+                        }
+                    }
+                    if root.page <= 2: Action {
+                        height:38px; width:108px; caption:root.filter;
+                        disabled:root.page == 2 && root.filter == "Pilih drive"; active:true;
+                        hit=>{ root.cmd(6, 0); }
+                    }
+                    if root.page <= 2 || (root.page == 5 && !root.leftover-mode): Action {
+                        height:38px; width:96px; caption:root.sort; active:true;
+                        hit=>{ root.cmd(7, 0); }
+                    }
+                    if root.page == 1: Action {
+                        height:38px; width:108px; caption:root.minimum; active:true;
+                        hit=>{ root.cmd(13, 0); }
+                    }
+                    if root.page == 1: Action {
+                        height:38px; width:38px; glyph:@image-url("check.svg"); active:true;
+                        hit=>{ root.cmd(15, 0); }
+                        entered=>{ root.hover-hint = "Pilih otomatis semua cache pasif (aman)"; }
+                        exited=>{ root.hover-hint = ""; }
+                    }
+                    if root.page == 2: Action {
+                        height:38px; width:136px; caption:"Analisis " + root.drive-name; accent:true;
+                        hit=>{ root.cmd(8, 0); }
+                    }
+                    Action {
+                        height:38px; width:38px; glyph:@image-url("rotate-ccw-clock.svg"); active:true;
+                        hit=>{ root.cmd(21, 0); }
+                        entered=>{ root.hover-hint = "Reset pencarian & filter"; }
+                        exited=>{ root.hover-hint = ""; }
+                    }
+                }
+
+                // Banner Deep Clean / Leftover Mode di Halaman Aplikasi
+                if root.page == 5 && root.leftover-mode: Rectangle {
+                    height:52px; border-radius:14px; background:#f7eefc; border-width:1px; border-color:#e4ccf5;
+                    HorizontalLayout {
+                        padding-left:14px; padding-right:10px; padding-top:8px; padding-bottom:8px; spacing:8px;
+                        Label { horizontal-stretch:1; text:root.pending; font-weight:650; color:#6d2e99; font-size:13.5px; }
+                        Action { height:36px; caption:"Pilih semua"; active:true; width:106px; hit=>{ root.cmd(22, 0); } }
+                        Action { height:36px; caption:"Hapus terpilih"; accent:true; width:126px; disabled:root.selection == ""; hit=>{ root.cmd(23, 0); } }
+                        Action { height:36px; caption:"Kembali"; active:true; width:86px; hit=>{ root.cmd(19, 0); } }
+                    }
+                }
+                if root.page == 5 && !root.leftover-mode && root.pending != "": Rectangle {
+                    height:50px; border-radius:14px; background:#fff7fb; border-width:1px; border-color:#f0d6e8;
+                    HorizontalLayout {
+                        padding-left:14px; padding-right:10px; padding-top:7px; padding-bottom:7px; spacing:8px;
+                        Label { horizontal-stretch:1; text:"Sisa uninstall tertunda: " + root.pending; font-weight:600; color:#783870; }
+                        Action { height:36px; caption:"Pindai sisa"; accent:true; width:110px; hit=>{ root.cmd(18, 0); } }
+                        Action { height:36px; caption:"Abaikan"; active:true; width:90px; hit=>{ root.cmd(19, 0); } }
+                    }
+                }
+
+                // Daftar Utama (dengan Empty State Interaktif ala CCleaner saat kosong)
+                Panel {
+                    VerticalLayout {
+                        padding:10px;
+                        if root.rows.length == 0 && (root.page == 1 || (root.page == 6 && root.reg-tab == 0)): VerticalLayout {
+                            alignment:center; spacing:14px; padding:24px;
+                            HorizontalLayout {
+                                alignment:center;
+                                hero:=Rectangle {
+                                    width:112px; height:112px; border-radius:56px;
+                                    background:hero-touch.has-hover ? #f0dcfb : #f7ecfc;
+                                    animate background { duration: 180ms; }
+                                    Rectangle {
+                                        width:hero-touch.has-hover ? 92px : 84px;
+                                        height:hero-touch.has-hover ? 92px : 84px;
+                                        border-radius:self.width / 2;
+                                        background:@linear-gradient(145deg,#f586b2,#7a37c4);
+                                        drop-shadow-color:#7a37c438;
+                                        drop-shadow-blur:hero-touch.has-hover ? 26px : 18px;
+                                        drop-shadow-offset-y:6px;
+                                        animate width { duration: 160ms; }
+                                        animate height { duration: 160ms; }
+                                        animate drop-shadow-blur { duration: 160ms; }
+                                        Image {
+                                            source:root.page == 1 ? @image-url("broom.svg") : @image-url("database-backup.svg");
+                                            width:38px; height:38px; image-fit:contain; colorize:white;
+                                        }
+                                    }
+                                    hero-touch:=TouchArea {
+                                        mouse-cursor:pointer;
+                                        clicked=>{
+                                            if root.page == 1 { root.cmd(2, 0); } else { root.cmd(29, 0); }
+                                        }
+                                    }
+                                }
+                            }
+                            Label {
+                                text:root.page == 1 ? "Siap membersihkan PC kamu?" : "Periksa & Bersihkan Registry Error";
+                                font-size:21px; font-weight:750; color:#291f3d; horizontal-alignment:center;
+                            }
+                            Label {
+                                text:root.page == 1
+                                    ? "Klik ikon sapu atau tombol di bawah untuk memindai cache browser, aplikasi harian, developer, AI, atau Deep Scan."
+                                    : "Pindai uninstaller usang, startup rusak, App Paths, MUI Cache & riwayat EXE. Kunci yang dihapus dicadangkan otomatis.";
+                                font-size:13.5px; color:#6d5e7e; horizontal-alignment:center; wrap:word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment:center; spacing:10px; height:42px;
+                                if root.page == 1: Action {
+                                    width:176px; height:40px; glyph:@image-url("broom.svg"); caption:"Mulai Pindai Cache"; accent:true;
+                                    hit=>{ root.cmd(2, 0); }
+                                }
+                                if root.page == 1: Action {
+                                    width:136px; height:40px; glyph:@image-url("layers.svg"); caption:"Deep Scan"; active:true;
+                                    hit=>{ root.cmd(2, 1); }
+                                }
+                                if root.page == 6: Action {
+                                    width:196px; height:40px; glyph:@image-url("scan-line.svg"); caption:"Pindai Registry Error"; accent:true;
+                                    hit=>{ root.cmd(29, 0); }
+                                }
+                            }
+                        }
+                        if root.rows.length == 0 && !(root.page == 1 || (root.page == 6 && root.reg-tab == 0)): Label {
+                            text:root.status; horizontal-alignment:center; color:#6d5a7c; wrap:word-wrap; font-size:14px;
+                        }
+                        ListView {
+                            for r[i] in root.rows: Rectangle {
+                                height:74px; background:transparent;
+                                Rectangle {
+                                    x:2px; y:4px; width:parent.width - 4px; height:parent.height - 8px;
+                                    border-radius:13px;
+                                    border-width:1px;
+                                    border-color:r.checked ? #e4ccf5 : touch.has-hover ? #ece0f6 : #f4edf9;
+                                    background:touch.has-hover ? #f8f0fc : r.checked ? #f8f1fe : #ffffff;
+                                    animate background { duration: 90ms; }
+                                    touch:=TouchArea { enabled:!r.disabled; mouse-cursor:pointer; clicked=>{ root.cmd(4, i); } }
+                                    HorizontalLayout {
+                                        spacing:12px; padding-left:14px; padding-right:12px;
+                                        if root.page == 5 || root.page == 1 || root.page == 3 || root.page == 6: Rectangle {
+                                            width:34px;
+                                            if r.icon.width > 0: Image { source:r.icon; width:32px; height:32px; image-fit:contain; }
+                                            if r.icon.width == 0: Rectangle {
+                                                width:34px; height:34px; border-radius:10px;
+                                                background:r.badge-kind == 3 ? #fce8f1 : #f3e8fa;
+                                                Image {
+                                                    width:18px; height:18px; image-fit:contain;
+                                                    colorize:r.badge-kind == 3 ? #b5245d : #8445b0;
+                                                    source:
+                                                        root.page == 3 ? @image-url("power.svg") :
+                                                        root.page == 6 || r.badge-kind == 3 ? @image-url("database-backup.svg") :
+                                                        root.page == 1 || root.leftover-mode ? @image-url("folder.svg") : @image-url("package.svg");
+                                                }
+                                            }
+                                        }
+                                        if root.page == 2 && root.filter != "Pilih drive" && r.can-clean: Rectangle {
+                                            width:24px;
+                                            Rectangle {
+                                                width:21px; height:21px; border-radius:7px;
+                                                border-width:1.5px;
+                                                border-color:r.checked ? #843ec1 : #a97ec0;
+                                                background:r.checked ? #843ec1 : #ffffff;
+                                                if r.checked: Image { source:@image-url("check.svg"); width:14px; height:14px; image-fit:contain; colorize:white; }
+                                            }
+                                            TouchArea {
+                                                mouse-cursor:pointer;
+                                                clicked=>{ root.toggle-folder(i); }
+                                                changed has-hover => {
+                                                    if self.has-hover { root.hover-hint = "Pilih folder untuk dihapus sekaligus"; } else { root.hover-hint = ""; }
+                                                }
+                                            }
+                                        }
+                                        if root.page == 1 || root.page == 3 || (root.page == 4 && i < 3) || (root.page == 2 && root.filter == "Pilih drive") || (root.page == 5 && root.leftover-mode) || (root.page == 6 && root.reg-tab == 0): Rectangle {
+                                            width:22px;
+                                            Rectangle {
+                                                width:21px; height:21px; border-radius:7px;
+                                                border-width:1.5px;
+                                                border-color:r.disabled ? #ddd5e6 : r.checked ? #843ec1 : #a97ec0;
+                                                background:r.checked ? #843ec1 : #ffffff;
+                                                if r.checked: Image { source:@image-url("check.svg"); width:14px; height:14px; image-fit:contain; colorize:white; }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch:1; spacing:3px; alignment:center;
+                                            HorizontalLayout {
+                                                spacing:8px;
+                                                Label { text:r.title; horizontal-stretch:1; font-weight:650; font-size:14px; color:r.disabled ? #887992 : #291f3b; }
+                                                if r.badge != "": VerticalLayout {
+                                                    alignment:center;
+                                                    Badge { text:r.badge; kind:r.badge-kind; }
+                                                }
+                                            }
+                                            Label { text:r.detail; font-size:12px; color:#776885; }
+                                            if r.ratio > 0: Rectangle {
+                                                height:4px; border-radius:2px; background:#efe5f9;
+                                                Rectangle { x:0; width:parent.width * r.ratio; border-radius:2px; background:@linear-gradient(90deg,#e078b5,#8845c9); }
+                                            }
+                                        }
+                                        if r.size != "": Label { text:r.size; font-size:13.5px; font-weight:700; color:#6f359c; horizontal-alignment:right; width:88px; }
+                                        if r.can-open: VerticalLayout {
+                                            alignment:center;
+                                            Action {
+                                                glyph:@image-url("folder.svg"); width:34px; height:34px; active:true;
+                                                hit=>{ root.open-path(i); }
+                                                entered=>{ root.hover-hint = "Buka lokasi folder di Windows Explorer"; }
+                                                exited=>{ root.hover-hint = ""; }
+                                            }
+                                        }
+                                        if r.can-clean: VerticalLayout {
+                                            alignment:center;
+                                            Action {
+                                                glyph:@image-url("broom.svg"); width:34px; height:34px; active:true; danger:true;
+                                                hit=>{ root.folder-action(i); }
+                                                entered=>{ root.hover-hint = "Hapus folder atau Deep Clean app, cache & registry"; }
+                                                exited=>{ root.hover-hint = ""; }
+                                            }
+                                        }
+                                        if root.page == 1: VerticalLayout {
+                                            alignment:center;
+                                            Action {
+                                                glyph:@image-url("package.svg"); width:34px; height:34px; active:true;
+                                                hit=>{ root.related(r.title); }
+                                                entered=>{ root.hover-hint = "Cari & kelola / uninstall aplikasi terkait"; }
+                                                exited=>{ root.hover-hint = ""; }
+                                            }
+                                        }
+                                        if (root.page == 5 && !root.leftover-mode) || (root.page == 6 && root.reg-tab == 1): Image {
+                                            source:@image-url("chevron-right.svg"); width:15px; image-fit:contain; colorize:#8c63a5;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Footer Ringkasan & Aksi Bawah
+                HorizontalLayout {
+                    height:40px; spacing:8px;
+                    Label {
+                        horizontal-stretch:1;
+                        text:root.hover-hint != "" ? root.hover-hint : (root.count + " hasil" + (root.selection != "" ? "   ·   " + root.selection : ""));
+                        font-size:13px; font-weight:600;
+                        color:root.hover-hint != "" ? #7b33b5 : #6a4280;
+                    }
+                    if root.page == 1 && root.selection != "": Action { width:104px; height:38px; caption:"Kosongkan"; active:true; hit=>{ root.cmd(16, 0); } }
+                    if root.page == 1: Action { width:152px; height:38px; caption:"Tinjau pilihan"; accent:true; disabled:root.selection == ""; hit=>{ root.cmd(9, 0); } }
+                    if root.page == 2 && root.filter != "Pilih drive" && root.rows.length > 0: Action { width:112px; height:38px; caption:"Pilih semua"; active:true; hit=>{ root.cmd(31, 0); } }
+                    if root.page == 2 && root.filter != "Pilih drive" && root.rows.length > 0: Action { width:146px; height:38px; caption:"Hapus terpilih"; accent:true; disabled:root.selection == ""; hit=>{ root.cmd(32, 0); } }
+                    if root.page == 6 && root.reg-tab == 0 && root.rows.length > 0: Action { width:112px; height:38px; caption:"Pilih semua"; active:true; hit=>{ root.cmd(27, 0); } }
+                    if root.page == 6 && root.reg-tab == 0 && root.rows.length > 0: Action { width:146px; height:38px; caption:"Hapus terpilih"; accent:true; disabled:root.selection == ""; hit=>{ root.cmd(28, 0); } }
+                }
+            }
+        }
+    }
+
+    // Dialog Konfirmasi / Aksi Aplikasi
+    if root.prompt: Rectangle {
+        background:#2c174066; TouchArea {}
+        Rectangle {
+            width:650px; height:435px; background:#fffcff; border-radius:26px;
+            border-width:1px; border-color:#eee0f6;
+            drop-shadow-color:#26123b38; drop-shadow-blur:28px; drop-shadow-offset-y:12px;
+            VerticalLayout {
+                padding:30px; spacing:14px;
+                Label { text:root.prompt-title; wrap:word-wrap; font-size:21px; font-weight:750; color:#2a1f3e; }
+                Rectangle {
+                    vertical-stretch:1; border-radius:16px; background:#f9f3fc; border-width:1px; border-color:#efe2f6;
+                    VerticalLayout {
+                        padding:16px;
+                        Label { text:root.prompt-body; wrap:word-wrap; color:#534663; font-size:13.5px; vertical-alignment:top; }
+                    }
+                }
+                HorizontalLayout {
+                    height:42px; spacing:10px;
+                    Action { caption:"Batal"; active:true; hit=>{ root.cmd(11, 0); } }
+                    if root.prompt-alt != "": Action { caption:root.prompt-alt; active:true; hit=>{ root.cmd(11, 2); } }
+                    Action { caption:root.prompt-action; accent:true; hit=>{ root.cmd(11, 1); } }
+                }
+            }
+        }
+    }
+
+    // Dialog Selamat Datang / Tinjau Penghapusan Cache
+    if root.reviewing || root.welcome: Rectangle {
+        background:#2c174066; TouchArea {}
+        Rectangle {
+            width:630px; height:root.welcome ? 420px : 530px; background:#fffcff; border-radius:28px;
+            border-width:1px; border-color:#eee0f6;
+            drop-shadow-color:#26123b38; drop-shadow-blur:28px; drop-shadow-offset-y:12px;
+            VerticalLayout {
+                padding:32px; spacing:15px;
+                if root.welcome: Image { source:@image-url("logo.png"); height:60px; image-fit:contain; }
+                Label { text:root.welcome ? "Selamat datang di Luma" : "Hapus permanen?"; font-size:25px; font-weight:750; horizontal-alignment:center; }
+                if root.welcome: Label { text:"Pilih cakupan tambahan. Cache browser dan aplikasi harian selalu disertakan. Kamu selalu meninjau berkas sebelum menghapus."; wrap:word-wrap; color:#5e506f; horizontal-alignment:center; }
+                if root.welcome: HorizontalLayout {
+                    spacing:12px;
+                    Action { caption:root.dev ? "✓  Developer" : "Developer"; active:root.dev; hit=>{ root.cmd(10, 0); } }
+                    Action { caption:root.ai ? "✓  Alat AI" : "Alat AI"; active:root.ai; hit=>{ root.cmd(10, 1); } }
+                }
+                if root.reviewing: Label { text:root.selection + " · Lewati Recycle Bin. Perubahan lokal bisa hilang. Cache dan dependensi mungkin perlu diunduh ulang."; wrap:word-wrap; color:#5e506f; }
+                if root.reviewing: Rectangle {
+                    vertical-stretch:1; border-radius:16px; background:#f9f3fc; border-width:1px; border-color:#efe2f6;
+                    VerticalLayout {
+                        padding:10px;
+                        ListView {
+                            for r in root.rows: Label { text:r.title + "  ·  " + r.size + "\n" + r.detail; height:68px; wrap:char-wrap; font-size:12.5px; color:#4f4260; }
+                        }
+                    }
+                }
+                if root.needs-force: Label { text:"Simpan pekerjaan dulu. Aplikasi yang masih mengunci cache setelah 5 detik bisa ditutup paksa. Data yang belum disimpan bisa hilang."; wrap:word-wrap; color:#a42252; font-size:13.5px; }
+                if root.needs-force: Action { caption:root.force ? "✓  Tutup paksa diizinkan" : "Izinkan tutup paksa"; active:true; hit=>{ root.cmd(12, 0); } }
+                HorizontalLayout {
+                    spacing:12px; alignment:center;
+                    Action { caption:root.welcome ? "Pilih drive" : "Batal"; active:true; hit=>{ root.cmd(11, 0); } }
+                    Action { disabled:root.needs-force && !root.force; caption:root.welcome ? "Buka dashboard" : "Hapus permanen"; accent:true; hit=>{ root.cmd(11, 1); } }
+                }
+            }
+        }
+    }
+}

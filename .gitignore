@@ -1,0 +1,13 @@
+# Rust build artifacts
+/native/target/
+**/*.rs.bk
+
+# Portable binary output (published via GitHub Releases)
+/Luma/Luma.exe
+*.exe.new
+*.zip
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

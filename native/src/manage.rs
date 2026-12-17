@@ -1,16 +1,11 @@
 use super::*;
-pub const CATEGORIES: [&str; 5] = [
-    "Semua",
-    "Harian",
-    "Developer",
-    "AI",
-    "Deep Scan",
-];
+pub const CATEGORIES: [&str; 5] = ["Semua", "Harian", "Developer", "AI", "Deep Scan"];
 pub const SOURCES: [&str; 4] = ["Semua", "Desktop", "Menu Start", "Paket Windows"];
 pub const HISTORY_FILTERS: [&str; 5] = ["Semua", "Pembersihan", "Aplikasi", "Registry", "Sistem"];
 pub const SIZES: [u64; 5] = [0, 10, 100, 500, 1024];
 
 pub enum Prompt {
+    Files(Vec<usize>, String),
     AppAction(catalog::App, Option<remove::UninstallTarget>),
     FolderAction {
         node_id: usize,
@@ -30,8 +25,30 @@ pub enum Prompt {
 }
 
 impl Prompt {
+    pub fn english_body(&self) -> String {
+        match self {
+            Self::Files(_,body)=>body.clone(),
+            Self::AppAction(app,target)=>{
+                let action=match target {
+                    Some(remove::UninstallTarget::Desktop(exe,args))=>format!("Run the official uninstaller and scan for leftover files, shortcuts, registry entries and tasks.\n\n{} {args}",exe.display()),
+                    Some(remove::UninstallTarget::Appx(pkg))=>format!("Remove Windows package {pkg} and scan for leftovers."),
+                    None=>"No standard uninstaller was found. Force removal scans installation folders, shortcuts, AppData and the registry for removal.".into()
+                };
+                format!("{} · {} {}\n{}\n\n{action}\n\nData & cache only clears app data without uninstalling the app.",app.source,app.publisher,app.version,app.install_location)
+            }
+            Self::FolderAction{path,bytes,detected_app,has_uninstaller,..}=>format!("{} · {}\n{}\n\nDeleting this folder permanently bypasses the Recycle Bin. Luma may close locking processes and request administrator permission. Deep Scan checks related files, shortcuts and registry entries. Deep Clean may also run the uninstaller.",path,fmt(*bytes),if *has_uninstaller || detected_app.is_some(){"Application folder detected."}else{""}),
+            Self::DeleteFolders(items)=>format!("Permanently delete {} folders ({})? This bypasses the Recycle Bin. Luma may close locking processes and request administrator permission.",items.len(),fmt(items.iter().map(|(_,l)|l.bytes).sum())),
+            Self::CleanLeftovers(name,items)=>format!("Permanently remove {} selected items for {name} ({})? This may include files, registry entries and scheduled tasks. Deletion bypasses the Recycle Bin. Luma may close locking processes and request administrator permission. Registry keys are backed up.",items.len(),fmt(items.iter().map(|i|i.bytes).sum())),
+            Self::CleanRegistry(items)=>format!("Remove {} registry entries? Each key will be backed up and can be restored under Registry. Machine entries may require administrator permission.",items.len()),
+            Self::ClearHistory=>"Clear all local activity records? Your files and settings will remain unchanged.".into(),
+            Self::Archive(_,machine,path)=>format!("No uninstaller at {path}. Back up the entry under Software\\Luma\\ArchivedUninstall and remove it from the app list. Application files are kept. {}",if *machine{"Administrator permission required."}else{""}),
+            Self::Restore(b)=>format!("Restore the registry entry to {}\\{}?",if b.machine{"HKLM (UAC)"}else{"HKCU"},b.original_key),
+            Self::Startup(..)=>"This change applies to the entire computer. Windows will request administrator permission.".into()
+        }
+    }
     pub fn content(&self) -> (String, String, String, String) {
         match self {
+            Self::Files(_,list)=>("Hapus permanen?".into(),list.clone(),"Hapus Permanen".into(),String::new()),
             Self::AppAction(app, target) => {
                 let mut info = format!("Sumber: {}", app.source);
                 if !app.publisher.is_empty() {
@@ -270,6 +287,16 @@ impl State {
         self.deleting = true;
         self.status = "Menunggu Windows…".into();
         match p {
+            Prompt::Files(ids, _) => {
+                let hits = std::mem::take(&mut self.files.rows)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, r)| ids.contains(i) && !r.locked)
+                    .map(|(_, r)| r)
+                    .collect();
+                self.marked.clear();
+                self.job(move |_, _| Ok(Work::Cleaned(finder::clean(hits))));
+            }
             Prompt::AppAction(app, target) => {
                 let name = app.name.clone();
                 if alt {
@@ -381,8 +408,7 @@ impl State {
             }
             Prompt::DeleteFolders(items) => {
                 let node_ids: Vec<usize> = items.iter().map(|(id, _)| *id).collect();
-                let leftovers: Vec<remove::Leftover> =
-                    items.into_iter().map(|(_, l)| l).collect();
+                let leftovers: Vec<remove::Leftover> = items.into_iter().map(|(_, l)| l).collect();
                 let count = leftovers.len();
                 self.status = format!("Menghapus {count} folder terpilih…");
                 self.job(move |_, _| {
@@ -525,10 +551,8 @@ impl State {
                         .map(|(_, item)| item.clone())
                         .collect();
                     if !selected.is_empty() {
-                        self.prompt = Some(Prompt::CleanLeftovers(
-                            self.leftover_app.clone(),
-                            selected,
-                        ));
+                        self.prompt =
+                            Some(Prompt::CleanLeftovers(self.leftover_app.clone(), selected));
                     }
                 }
             }
@@ -656,8 +680,13 @@ impl State {
                 self.update_modal = true;
                 if !self.update_busy && self.update_status.is_empty() {
                     self.update_status = match &self.update_info {
-                        Some(r) if r.has_update => format!("Versi baru {} tersedia untuk dipasang!", r.tag),
-                        Some(r) if !r.version.is_empty() => format!("Luma v{} sudah merupakan versi terbaru.", updater::CURRENT_VERSION),
+                        Some(r) if r.has_update => {
+                            format!("Versi baru {} tersedia untuk dipasang!", r.tag)
+                        }
+                        Some(r) if !r.version.is_empty() => format!(
+                            "Luma v{} sudah merupakan versi terbaru.",
+                            updater::CURRENT_VERSION
+                        ),
                         _ => "Klik Cek Pembaruan untuk memeriksa rilis terbaru di GitHub.".into(),
                     };
                 }
@@ -668,7 +697,8 @@ impl State {
                     match ev {
                         updater::UpdateEvent::Silent(info) => {
                             if info.has_update {
-                                self.update_status = format!("Versi baru {} tersedia untuk dipasang!", info.tag);
+                                self.update_status =
+                                    format!("Versi baru {} tersedia untuk dipasang!", info.tag);
                             }
                             self.update_info = Some(info);
                         }
@@ -676,7 +706,10 @@ impl State {
                             self.update_status = if info.has_update {
                                 format!("Versi baru {} tersedia! Klik Update Otomatis.", info.tag)
                             } else if !info.version.is_empty() {
-                                format!("Luma v{} sudah merupakan versi terbaru.", updater::CURRENT_VERSION)
+                                format!(
+                                    "Luma v{} sudah merupakan versi terbaru.",
+                                    updater::CURRENT_VERSION
+                                )
                             } else {
                                 "Belum ada rilis publik di GitHub Releases.".into()
                             };
@@ -739,6 +772,27 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn smart_cleanup_only_selects_inactive_daily_cache() {
+        let mut s = mock();
+        s.scan.as_mut().unwrap().chosen.insert(0);
+        s.cmd(44, 0);
+        assert_eq!(s.chosen(), vec![1]);
+        s.scan.as_mut().unwrap().report.groups[1].category = "Developer".into();
+        s.cmd(44, 0);
+        assert!(s.chosen().is_empty());
+        assert!(s.job.is_none());
+    }
+
+    #[test]
+    fn old_preferences_keep_history_and_default_to_system() {
+        let p: Prefs =
+            serde_json::from_str(r#"{"history":[["scan","today"]],"dev":true}"#).unwrap();
+        assert_eq!(p.history.len(), 1);
+        assert!(p.dev && !p.english && p.ignore.is_empty());
+        assert_eq!((p.theme, p.freed), (0, 0));
+    }
+
     #[test]
     fn force_requires_separate_opt_in() {
         let mut s = mock();

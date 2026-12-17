@@ -58,6 +58,7 @@ impl Discovery {
         root: PathBuf,
         profiles: &[String],
         known: &HashSet<String>,
+        ignore: &[PathBuf],
         cancel: &AtomicBool,
         progress: &impl Fn(String),
         skipped: &mut usize,
@@ -126,7 +127,9 @@ impl Discovery {
                 {
                     continue;
                 }
-                if known.contains(&path.to_string_lossy().to_lowercase()) {
+                if finder::excluded(&path, ignore, false)
+                    || known.contains(&path.to_string_lossy().to_lowercase())
+                {
                     continue;
                 }
                 if dev
@@ -193,6 +196,7 @@ mod tests {
                 root.clone(),
                 &["dev".into()],
                 &HashSet::new(),
+                &[],
                 &AtomicBool::new(false),
                 &|_| {},
                 &mut 0,

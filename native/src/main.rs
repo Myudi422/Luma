@@ -5,11 +5,13 @@ mod manage;
 mod orphan;
 mod remove;
 mod tray;
-mod updater;
 #[cfg(feature = "ui-check")]
 mod ui_check;
+mod updater;
 use manage::*;
 mod cleaner;
+use cleaner::finder;
+mod language;
 mod startup;
 mod storage;
 mod windows;
@@ -30,6 +32,10 @@ slint::include_modules!();
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Prefs {
+    theme: usize,
+    english: bool,
+    freed: u64,
+    ignore: Vec<PathBuf>,
     history: Vec<(String, String)>,
     pending: String,
     drives: Vec<String>,
@@ -64,6 +70,8 @@ fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
 }
 #[derive(Clone, Copy)]
 enum Item {
+    Hit(usize),
+    Unignore(usize),
     Cache(usize),
     Deep(usize),
     Disk(usize),
@@ -86,6 +94,8 @@ struct Scan {
     prepared: HashMap<usize, usize>,
 }
 enum Work {
+    Files(finder::Results),
+    Cleaned(cleaner::Outcome),
     Scan(Scan),
     Prepared(Scan, Result<(), String>),
     Tree(Vec<storage::Node>, usize),
@@ -94,7 +104,11 @@ enum Work {
     Archived(String, Vec<orphan::Entry>, Vec<orphan::BackupEntry>),
     Restored(String, Vec<orphan::Entry>, Vec<orphan::BackupEntry>),
     RegErrors(Vec<remove::Leftover>, Vec<orphan::BackupEntry>),
-    RegCleaned(remove::CleanReport, Vec<remove::Leftover>, Vec<orphan::BackupEntry>),
+    RegCleaned(
+        remove::CleanReport,
+        Vec<remove::Leftover>,
+        Vec<orphan::BackupEntry>,
+    ),
     FolderDeleted(usize, String, remove::CleanReport),
     FoldersDeleted(Vec<usize>, remove::CleanReport),
     Removed(String, Vec<remove::Leftover>, Option<String>),
@@ -120,6 +134,10 @@ fn classify_history(msg: &str) -> (&'static str, i32, usize) {
 
 #[derive(Default)]
 struct State {
+    files: finder::Results,
+    marked: HashSet<usize>,
+    tool: usize,
+    age: usize,
     benchmark: bool,
     apps: Vec<catalog::App>,
     icons: HashMap<String, slint::Image>,
@@ -212,6 +230,19 @@ impl State {
             .unwrap_or_default()
     }
     fn render(&mut self, w: &MainWindow) {
+        let en = self.prefs.english;
+        tray::ENGLISH.store(en, Ordering::Relaxed);
+        let dark = match self.prefs.theme {
+            1 => false,
+            2 => true,
+            _ => language::system_dark(),
+        };
+        w.global::<Style>().set_dark(dark);
+        w.global::<Style>().set_english(en);
+        w.set_tool(self.tool as i32);
+        w.set_age([0, 7, 30, 90][self.age]);
+        w.set_freed(fmt(self.prefs.freed).into());
+        w.set_theme(self.prefs.theme as i32);
         w.set_page(self.page);
         w.set_reg_tab(self.reg_tab);
         w.set_cat_index(self.category as i32);
@@ -269,7 +300,11 @@ impl State {
         if let Some(p) = &self.prompt {
             let (title, body, act, alt) = p.content();
             w.set_prompt_title(title.into());
-            w.set_prompt_body(body.into());
+            w.set_prompt_body(if en {
+                p.english_body().into()
+            } else {
+                body.into()
+            });
             w.set_prompt_action(act.into());
             w.set_prompt_alt(alt.into());
         }
@@ -324,7 +359,7 @@ impl State {
             .filter_map(|id| self.disks.iter().find(|d| d.id == *id))
             .map(|d| Drive {
                 name: d.id.clone().into(),
-                free: format!("{} kosong", fmt(d.free)).into(),
+                free: format!("{} {}", fmt(d.free), if en { "free" } else { "kosong" }).into(),
                 ratio: 1. - d.free as f32 / d.total as f32,
                 picked: true,
             })
@@ -353,9 +388,17 @@ impl State {
             .map(|(title, date)| {
                 let (badge, bkind, _) = classify_history(title);
                 Row {
-                    title: title.clone().into(),
+                    title: if en {
+                        language::translate(title).into()
+                    } else {
+                        title.clone().into()
+                    },
                     size: date.clone().into(),
-                    badge: badge.into(),
+                    badge: if en {
+                        language::translate(badge).into()
+                    } else {
+                        badge.into()
+                    },
                     badge_kind: bkind,
                     ..Default::default()
                 }
@@ -407,6 +450,7 @@ impl State {
                 "Aplikasi",
                 "Registry",
                 "Riwayat",
+                "Alat berkas",
             ][self.page as usize]
                 .into(),
         );
@@ -420,6 +464,7 @@ impl State {
                 "Klik aplikasi untuk Uninstall + Deep Clean atau bersihkan data app.",
                 "Pindai & hapus registry error secara aman dengan cadangan otomatis.",
                 "Menyimpan maks. 100 aktivitas terbaru secara otomatis.",
+                "Pilih folder lokal untuk dianalisis.",
             ][self.page as usize]
                 .into(),
         );
@@ -500,6 +545,7 @@ impl State {
                                     2 => g.category != "Developer",
                                     3 => g.category != "AI",
                                     4 => g.category != "Deep",
+                                    5 => g.busy || g.category == "Deep",
                                     _ => false,
                                 }
                             {
@@ -517,7 +563,17 @@ impl State {
                                 g.app.clone(),
                                 g.path.clone(),
                                 fmt(g.bytes),
-                                if g.busy { "Aktif" } else { cat_badge },
+                                if g.busy {
+                                    "Aktif"
+                                } else if self.category == 5 {
+                                    if matches!(g.category.as_str(), "Browser" | "Aplikasi") {
+                                        "Rendah"
+                                    } else {
+                                        "Tinjau"
+                                    }
+                                } else {
+                                    cat_badge
+                                },
                                 if g.busy { 2 } else { 1 },
                                 g.path.clone(),
                                 g.bytes,
@@ -590,8 +646,10 @@ impl State {
                         };
                         for &i in &node.children {
                             let d = &self.tree[i];
-                            let full_dir = format!("{}\\{}", base_path.trim_end_matches('\\'), d.name);
-                            let safe_del = remove::is_safe_delete_path(std::path::Path::new(&full_dir));
+                            let full_dir =
+                                format!("{}\\{}", base_path.trim_end_matches('\\'), d.name);
+                            let safe_del =
+                                remove::is_safe_delete_path(std::path::Path::new(&full_dir));
                             let is_app = safe_del
                                 && self.apps.iter().any(|a| {
                                     (!a.install_location.is_empty()
@@ -643,11 +701,7 @@ impl State {
                         let is_admin = !s.editable && s.scope == "Komputer" && s.enabled.is_some();
                         push(
                             Item::Startup(i),
-                            if s.own {
-                                "Luma".into()
-                            } else {
-                                s.name.clone()
-                            },
+                            if s.own { "Luma".into() } else { s.name.clone() },
                             format!("{} · {}", s.scope, s.source),
                             match s.enabled {
                                 Some(true) => "Aktif",
@@ -680,7 +734,82 @@ impl State {
                     }
                     selection = self.status.clone()
                 }
+                8 => {
+                    status = if self.status.is_empty() {
+                        [
+                            "Lihat penggunaan ruang per jenis berkas.",
+                            "Mulai 10 MB. Cari ekstensi seperti .mp4 untuk menyaring jenis.",
+                            "Cari node_modules, target, .venv, .next dan build Gradle.",
+                            "Berkas identik dikelompokkan. Satu salinan dilindungi.",
+                        ][self.tool]
+                            .into()
+                    } else {
+                        self.status.clone()
+                    };
+                    if !self.marked.is_empty() {
+                        selection = format!(
+                            "{} · {}",
+                            self.marked.len(),
+                            fmt(self
+                                .marked
+                                .iter()
+                                .filter_map(|i| self.files.rows.get(*i))
+                                .map(|r| r.bytes)
+                                .sum())
+                        )
+                    }
+                    for (i, r) in self.files.rows.iter().enumerate() {
+                        if r.age < [0, 7, 30, 90][self.age] {
+                            continue;
+                        }
+                        let path = r.path.display().to_string();
+                        let title = if self.tool == 0 {
+                            r.label.clone()
+                        } else {
+                            r.path
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        };
+                        let detail = if self.tool == 0 {
+                            format!("{:.1}%", 100. * r.ratio)
+                        } else if self.tool == 3 {
+                            path.clone()
+                        } else {
+                            format!("{} hari · {}", r.age, path)
+                        };
+                        push(
+                            Item::Hit(i),
+                            title,
+                            detail,
+                            fmt(r.bytes),
+                            if self.tool == 0 { "" } else { &r.label },
+                            if r.locked { 4 } else { 1 },
+                            path,
+                            r.bytes,
+                            self.marked.contains(&i),
+                            r.locked,
+                            r.ratio,
+                        );
+                    }
+                }
                 4 => {
+                    for (idx, path) in self.prefs.ignore.iter().enumerate() {
+                        push(
+                            Item::Unignore(idx),
+                            "Abaikan".into(),
+                            path.display().to_string(),
+                            String::new(),
+                            "Keluarkan",
+                            2,
+                            String::new(),
+                            0,
+                            false,
+                            false,
+                            0.,
+                        );
+                    }
                     for (i, (title, desc, on)) in [
                         (
                             "Developer",
@@ -734,7 +863,8 @@ impl State {
                             !item.editable,
                             0.,
                         );
-                        rows.swap(2, 4);
+                        let n = rows.len();
+                        rows.swap(n - 3, n - 1);
                     }
                     selection = if !self.status.is_empty() {
                         self.status.clone()
@@ -797,7 +927,10 @@ impl State {
                             };
                         }
                         status = if self.remains.is_empty() {
-                            format!("Tidak ada sisa berkas atau registry untuk {}.", self.leftover_app)
+                            format!(
+                                "Tidak ada sisa berkas atau registry untuk {}.",
+                                self.leftover_app
+                            )
                         } else {
                             self.status.clone()
                         };
@@ -877,7 +1010,8 @@ impl State {
                             );
                         }
                         status = "Belum ada cadangan registry yang tersimpan.".into();
-                        selection = format!("{} cadangan tersedia untuk dipulihkan", self.backups.len());
+                        selection =
+                            format!("{} cadangan tersedia untuk dipulihkan", self.backups.len());
                     } else {
                         for (i, r) in self.reg_errors.iter().enumerate() {
                             let (cat_label, item_name) = r
@@ -911,7 +1045,8 @@ impl State {
                         if !self.reg_chosen.is_empty() {
                             selection = format!("{} registry terpilih", self.reg_chosen.len());
                         }
-                        status = "Klik Pindai Registry Error untuk memeriksa masalah registry.".into();
+                        status =
+                            "Klik Pindai Registry Error untuk memeriksa masalah registry.".into();
                     }
                 }
                 7 => {
@@ -980,7 +1115,7 @@ impl State {
         {
             status = "Pilih Pindai cache atau Deep Scan untuk memulai.".into()
         }
-        if self.page == 1 && !self.review && self.job.is_none() && self.scan.is_some() {
+        if self.page == 1 && !self.review && self.job.is_none() && !self.status.is_empty() {
             w.set_subtitle(self.status.clone().into())
         }
         for (key, _, _, row) in &mut rows {
@@ -1000,12 +1135,47 @@ impl State {
                 row.icon = icon.clone()
             }
         }
+        if matches!(self.page, 4 | 8) && !self.status.is_empty() {
+            w.set_subtitle(self.status.clone().into())
+        }
+        if self.category == 5 && self.page == 1 && self.scan.is_some() {
+            w.set_subtitle(
+                "Risiko rendah dipilih. Tinjau cache developer dan AI secara terpisah.".into(),
+            )
+        }
+        if en {
+            for (key, _, _, r) in &mut rows {
+                if self.page == 4
+                    || matches!(key, Item::Info | Item::Up | Item::Disk(_))
+                    || self.tool == 0 && self.page == 8
+                {
+                    r.title = language::translate(&r.title).into()
+                }
+                if !matches!(
+                    key,
+                    Item::Cache(_)
+                        | Item::Deep(_)
+                        | Item::Folder(_)
+                        | Item::Unignore(_)
+                        | Item::Leftover(_)
+                        | Item::RegError(_)
+                        | Item::Restore(_)
+                ) {
+                    r.detail = language::translate(&r.detail).into()
+                }
+                r.badge = language::translate(&r.badge).into();
+                r.size = language::translate(&r.size).into();
+            }
+        }
         w.set_count(rows.len() as i32);
         self.keys = rows.iter().map(|v| v.0).collect();
         self.row_paths = rows.iter().map(|v| v.2.clone()).collect();
         w.set_rows(model(rows.into_iter().map(|v| v.3).collect()));
         w.set_status(status.into());
         w.set_selection(selection.into());
+        if en {
+            language::render(w);
+        }
     }
     fn job(
         &mut self,
@@ -1025,12 +1195,36 @@ impl State {
     fn poll(&mut self, w: &MainWindow) {
         while let Some(rx) = &self.job {
             match rx.try_recv() {
-                Ok(Event::Step(s)) => w.set_status(s.into()),
+                Ok(Event::Step(s)) => w.set_status(if self.prefs.english {
+                    language::translate(&s).into()
+                } else {
+                    s.into()
+                }),
                 Err(mpsc::TryRecvError::Empty) => return,
                 result => {
                     self.job = None;
                     self.deleting = false;
                     match result {
+                        Ok(Event::End(Ok(Work::Files(results)))) => {
+                            self.status = format!(
+                                "{} hasil · {} dilewati",
+                                results.rows.len(),
+                                results.skipped
+                            );
+                            self.files = results;
+                        }
+                        Ok(Event::End(Ok(Work::Cleaned(o)))) => {
+                            self.prefs.freed = self.prefs.freed.saturating_add(o.bytes);
+                            self.status = format!(
+                                "{} berkas dihapus · {} · {} dilewati · {} ditutup paksa",
+                                o.deleted,
+                                fmt(o.bytes),
+                                o.skipped,
+                                o.forced
+                            );
+                            self.record(self.status.clone());
+                            self.refresh();
+                        }
                         Ok(Event::End(Ok(Work::Scan(s)))) => {
                             self.status = if s.report.discovery.folders == 0 {
                                 format!(
@@ -1139,6 +1333,7 @@ impl State {
                             self.record(msg);
                         }
                         Ok(Event::End(Ok(Work::FolderDeleted(node_id, name, report)))) => {
+                            self.prefs.freed = self.prefs.freed.saturating_add(report.bytes_freed);
                             self.tree_chosen.remove(&node_id);
                             if report.removed_files > 0 {
                                 if let Some(bytes) = self.tree.get(node_id).map(|n| n.bytes) {
@@ -1153,12 +1348,13 @@ impl State {
                                         }
                                     }
                                 }
-                                let mut msg = format!(
-                                    "Folder {name} dihapus ({})",
-                                    fmt(report.bytes_freed)
-                                );
+                                let mut msg =
+                                    format!("Folder {name} dihapus ({})", fmt(report.bytes_freed));
                                 if report.closed_locks > 0 {
-                                    msg.push_str(&format!(" · {} proses dilepas", report.closed_locks));
+                                    msg.push_str(&format!(
+                                        " · {} proses dilepas",
+                                        report.closed_locks
+                                    ));
                                 }
                                 self.status = msg.clone();
                                 self.record(msg);
@@ -1168,6 +1364,7 @@ impl State {
                             }
                         }
                         Ok(Event::End(Ok(Work::FoldersDeleted(node_ids, report)))) => {
+                            self.prefs.freed = self.prefs.freed.saturating_add(report.bytes_freed);
                             self.tree_chosen.clear();
                             if report.removed_files > 0 {
                                 let mut removed_bytes = 0u64;
@@ -1192,7 +1389,10 @@ impl State {
                                     fmt(report.bytes_freed)
                                 );
                                 if report.closed_locks > 0 {
-                                    msg.push_str(&format!(" · {} proses dilepas", report.closed_locks));
+                                    msg.push_str(&format!(
+                                        " · {} proses dilepas",
+                                        report.closed_locks
+                                    ));
                                 }
                                 if report.failed > 0 {
                                     msg.push_str(&format!(" · {} gagal", report.failed));
@@ -1201,7 +1401,9 @@ impl State {
                                 self.record(msg);
                                 self.refresh();
                             } else {
-                                self.status = "Folder terpilih tidak dapat dihapus (terkunci/dilindungi).".into();
+                                self.status =
+                                    "Folder terpilih tidak dapat dihapus (terkunci/dilindungi)."
+                                        .into();
                             }
                         }
                         Ok(Event::End(Ok(Work::Removed(n, leftovers, err)))) => {
@@ -1226,7 +1428,10 @@ impl State {
                                 self.leftover_mode = true;
                                 self.leftover_chosen = (0..self.remains.len()).collect();
                                 self.status = if let Some(e) = err {
-                                    format!("{e} · {} item sisa ditemukan untuk ditinjau", self.remains.len())
+                                    format!(
+                                        "{e} · {} item sisa ditemukan untuk ditinjau",
+                                        self.remains.len()
+                                    )
                                 } else {
                                     format!(
                                         "{n} · {} sisa berkas & registry ditemukan · Klik Hapus sisa",
@@ -1252,6 +1457,7 @@ impl State {
                             };
                         }
                         Ok(Event::End(Ok(Work::DeepCleaned(n, report)))) => {
+                            self.prefs.freed = self.prefs.freed.saturating_add(report.bytes_freed);
                             self.leftover_mode = false;
                             self.leftover_app.clear();
                             self.remains.clear();
@@ -1317,6 +1523,9 @@ impl State {
         }
         match cmd {
             0 => {
+                if i > 8 {
+                    return;
+                }
                 self.page = i as i32;
                 if self.page != 5 {
                     self.leftover_mode = false;
@@ -1342,13 +1551,11 @@ impl State {
                 if self.page == 5 && self.apps.is_empty() {
                     self.load_apps()
                 }
-                if self.page == 6 {
+                if self.page == 6 && !cfg!(feature = "ui-check") {
                     self.backups = orphan::list_backups();
                     if self.reg_errors.is_empty() {
-                        self.status = format!(
-                            "Siap memindai · {} cadangan tersedia",
-                            self.backups.len()
-                        );
+                        self.status =
+                            format!("Siap memindai · {} cadangan tersedia", self.backups.len());
                     }
                 }
                 self.tree = vec![];
@@ -1384,8 +1591,10 @@ impl State {
                 } else {
                     "Memeriksa cache…".into()
                 };
+                let ignore = self.prefs.ignore.clone();
                 self.job(move |cancel, progress| {
                     let mut plan = cleaner::Plan::default();
+                    plan.ignore = ignore;
                     let report = plan.scan(&drives, &profiles, cancel, progress)?;
                     let chosen = report
                         .groups
@@ -1495,6 +1704,18 @@ impl State {
                             }
                         }
                         Item::Profile(id) => self.cmd(10, id),
+                        Item::Unignore(id) => {
+                            self.prefs.ignore.remove(id);
+                            self.scan = None;
+                            self.files = Default::default();
+                            self.marked.clear();
+                            self.save();
+                        }
+                        Item::Hit(id) => {
+                            if !self.files.rows[id].locked && !self.marked.remove(&id) {
+                                self.marked.insert(id);
+                            }
+                        }
                         Item::Info => {}
                         Item::App(id) => {
                             let a = self.apps[id].clone();
@@ -1571,6 +1792,8 @@ impl State {
                     1 => self.prefs.ai = !self.prefs.ai,
                     2 => self.prefs.welcome = false,
                     3 => {
+                        self.files = Default::default();
+                        self.marked.clear();
                         self.apps = vec![];
                         self.stale = vec![];
                         self.icons = Default::default();
@@ -1599,19 +1822,74 @@ impl State {
                         self.status = "Menghapus berkas terpilih…".into();
                         self.job(move |_, _| {
                             let o = s.plan.clean(s.report.token, &ids, force)?;
-                            Ok(Work::Done(format!(
-                                "{} berkas dihapus · {} · {} dilewati · {} ditutup paksa",
-                                o.deleted,
-                                fmt(o.bytes),
-                                o.skipped,
-                                o.forced
-                            )))
+                            Ok(Work::Cleaned(o))
                         });
                     }
                 } else {
                     self.prefs.welcome = true;
                     self.page = if i == 0 { 2 } else { 0 };
                     self.save()
+                }
+            }
+            37 => {
+                self.prefs.theme = (self.prefs.theme + 1) % 3;
+                self.save();
+            }
+            38 => {
+                self.prefs.english = !self.prefs.english;
+                self.save();
+            }
+            39 if i < 4 => {
+                self.tool = i;
+                self.reset_filters();
+                self.marked.clear();
+                self.age = 0;
+                self.files = Default::default();
+                self.status.clear();
+            }
+            41 if self.page == 8 && !self.marked.is_empty() => {
+                let mut ids: Vec<_> = self.marked.iter().copied().collect();
+                ids.sort_unstable();
+                let mut body = if self.prefs.english {
+                    "Permanent deletion bypasses the Recycle Bin. Project files may contain local changes. Review all selected paths, including hidden results.\n".to_owned()
+                } else {
+                    "Penghapusan melewati Recycle Bin. Berkas proyek mungkin berisi perubahan lokal. Tinjau semua pilihan termasuk hasil tersembunyi.\n".to_owned()
+                };
+                for &id in &ids {
+                    let r = &self.files.rows[id];
+                    body.push_str(&format!("\n{} · {}", fmt(r.bytes), r.path.display()));
+                }
+                self.prompt = Some(Prompt::Files(ids, body));
+            }
+            21 if self.page == 8 => {
+                self.minimum = 0;
+                self.age = 0;
+                self.query.clear();
+            }
+            46 if self.page == 8 => {
+                self.marked.clear();
+                self.files = Default::default();
+                self.status.clear();
+            }
+            42 => self.age = (self.age + 1) % 4,
+            43 => self.marked.clear(),
+            44 if self.page == 1 => {
+                if self.scan.is_none() {
+                    self.cmd(2, 0)
+                }
+                self.category = 5;
+                self.query.clear();
+                self.minimum = 0;
+                if let Some(s) = &mut self.scan {
+                    s.chosen = s
+                        .report
+                        .groups
+                        .iter()
+                        .filter(|g| {
+                            !g.busy && matches!(g.category.as_str(), "Browser" | "Aplikasi")
+                        })
+                        .map(|g| g.id)
+                        .collect();
                 }
             }
             24 => {
@@ -1645,19 +1923,25 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let ui = MainWindow::new()?;
     let mut state = State {
-        prefs: std::fs::read(config())
-            .or_else(|_| std::fs::read(legacy_config()))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Prefs {
-                dev: true,
-                ai: true,
-                ..Default::default()
-            }),
+        prefs: if cfg!(feature = "ui-check") {
+            Prefs::default()
+        } else {
+            std::fs::read(config())
+                .or_else(|_| std::fs::read(legacy_config()))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or(Prefs {
+                    dev: true,
+                    ai: true,
+                    ..Default::default()
+                })
+        },
         status: "Belum ada pemindaian pada sesi ini.".into(),
         ..Default::default()
     };
-    state.refresh();
+    if !cfg!(feature = "ui-check") {
+        state.refresh();
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--benchmark-deep")) {
         state.benchmark = true;
         state.prefs.welcome = true;
@@ -1681,9 +1965,19 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     #[cfg(feature = "ui-check")]
     {
-        state.prefs.welcome = true;
-        state.benchmark = false;
+        state = ui_check::example();
     }
+    ui.set_folder(
+        std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("Downloads")
+            .display()
+            .to_string()
+            .into(),
+    );
+    #[cfg(feature = "ui-check")]
+    ui.set_folder(r"D:\Projects".into());
     state.render(&ui);
     let is_benchmark = state.benchmark;
     let state = Rc::new(RefCell::new(state));
@@ -1696,9 +1990,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     let weak = ui.as_weak();
-    let saved_bounds: Rc<
-        RefCell<Option<(slint::PhysicalPosition, slint::PhysicalSize)>>,
-    > = Rc::new(RefCell::new(None));
+    let saved_bounds: Rc<RefCell<Option<(slint::PhysicalPosition, slint::PhysicalSize)>>> =
+        Rc::new(RefCell::new(None));
     ui.on_frame(move |id| {
         if let Some(w) = weak.upgrade() {
             let win = w.window();
@@ -1821,6 +2114,9 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_cmd(move |id, i| {
         if let Some(w) = weak.upgrade() {
+            if cfg!(feature = "ui-check") && !matches!(id, 0 | 38 | 44) {
+                return;
+            }
             if id == 35 {
                 let mut s = state.borrow_mut();
                 match i {
@@ -1881,8 +2177,42 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             let mut s = state.borrow_mut();
-            if s.benchmark && !(id==2 && i==1 || id==5){return}
-s.cmd(id, i as usize);
+            if s.benchmark && !(id == 2 && i == 1 || id == 5) {
+                return;
+            }
+            if s.job.is_none() && s.prompt.is_none() && !s.review && id == 45 {
+                match finder::local(&w.get_exclusion()) {
+                    Ok(p) => {
+                        if !s.prefs.ignore.contains(&p) {
+                            s.prefs.ignore.push(p);
+                        }
+                        s.scan = None;
+                        s.files = Default::default();
+                        s.marked.clear();
+                        s.status.clear();
+                        s.save();
+                        w.set_exclusion("".into());
+                    }
+                    Err(e) => s.status = e,
+                }
+            } else if s.page == 8
+                && (id == 40 || id == 1)
+                && s.job.is_none()
+                && s.prompt.is_none()
+                && !s.review
+            {
+                let mode = s.tool;
+                let folder = w.get_folder().to_string();
+                let ignored = s.prefs.ignore.clone();
+                s.files = Default::default();
+                s.marked.clear();
+                s.status = "Memeriksa berkas…".into();
+                s.job(move |cancel, progress| {
+                    finder::scan(&folder, mode, &ignored, cancel, progress).map(Work::Files)
+                });
+            } else {
+                s.cmd(id, i as usize);
+            }
             s.render(&w);
             if s.job.is_some() && !timer.running() {
                 let weak = weak.clone();
@@ -1896,13 +2226,26 @@ s.cmd(id, i as usize);
                             let mut s = st.borrow_mut();
                             s.poll(&w);
                             if s.job.is_none() {
-                                if s.benchmark{
-let report=serde_json::json!({"status":s.status,"items":w.get_count(),"completed":s.scan.is_some()});
-let _=std::fs::write(std::env::temp_dir().join(format!("luma-bench-{}.json",std::process::id())),report.to_string());
-let weak=w.as_weak();
-slint::Timer::single_shot(std::time::Duration::from_secs(3),move||{if let Some(w)=weak.upgrade(){let _=w.hide();}});
-}
-if let Some(t) = stop.upgrade() {
+                                if s.benchmark {
+                                    let report = serde_json::json!({
+                                        "status": s.status,
+                                        "items": w.get_count(),
+                                        "completed": s.scan.is_some()
+                                    });
+                                    let path = std::env::temp_dir()
+                                        .join(format!("luma-bench-{}.json", std::process::id()));
+                                    let _ = std::fs::write(path, report.to_string());
+                                    let weak = w.as_weak();
+                                    slint::Timer::single_shot(
+                                        std::time::Duration::from_secs(3),
+                                        move || {
+                                            if let Some(w) = weak.upgrade() {
+                                                let _ = w.hide();
+                                            }
+                                        },
+                                    );
+                                }
+                                if let Some(t) = stop.upgrade() {
                                     t.stop()
                                 }
                             }
@@ -1965,10 +2308,10 @@ if let Some(t) = stop.upgrade() {
             let scale = ui.window().scale_factor().max(1.0);
             let target_w = (1080.0 * scale)
                 .min((ww as f32) * 0.88)
-                .max((820.0 * scale).min(ww as f32)) as u32;
+                .max((640.0 * scale).min(ww as f32)) as u32;
             let target_h = (690.0 * scale)
                 .min((wh as f32) * 0.88)
-                .max((540.0 * scale).min(wh as f32)) as u32;
+                .max((380.0 * scale).min(wh as f32)) as u32;
             let px = wx + ((ww as i32 - target_w as i32) / 2).max(0);
             let py = wy + ((wh as i32 - target_h as i32) / 2).max(0);
             ui.window()

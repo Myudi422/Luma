@@ -22,6 +22,7 @@ pub enum TrayEvent {
     Quit,
 }
 
+pub static ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HANDLER: OnceLock<Box<dyn Fn(TrayEvent) + Send + Sync>> = OnceLock::new();
 
 fn emit(ev: TrayEvent) {
@@ -43,9 +44,14 @@ unsafe fn show_menu(hwnd: HWND) {
     if menu.is_null() {
         return;
     }
-    let show_txt = wide("Buka Luma");
-    let scan_txt = wide("Pindai Cache");
-    let quit_txt = wide("Keluar (Force Close)");
+    let en = ENGLISH.load(std::sync::atomic::Ordering::Relaxed);
+    let show_txt = wide(if en { "Open Luma" } else { "Buka Luma" });
+    let scan_txt = wide(if en { "Scan cache" } else { "Pindai Cache" });
+    let quit_txt = wide(if en {
+        "Quit Luma"
+    } else {
+        "Keluar (Force Close)"
+    });
     AppendMenuW(menu, MF_STRING, ID_SHOW, show_txt.as_ptr());
     AppendMenuW(menu, MF_STRING, ID_SCAN, scan_txt.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -166,11 +172,7 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) {
 pub fn ensure_single_instance() -> bool {
     unsafe {
         let name = wide("Local\\LumaSingleInstanceMutex");
-        let mutex = windows_sys::Win32::System::Threading::CreateMutexW(
-            null(),
-            0,
-            name.as_ptr(),
-        );
+        let mutex = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, name.as_ptr());
         if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
             CloseHandle(mutex);
             let cls = wide("LumaTrayWindowClass");

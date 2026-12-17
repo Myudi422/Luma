@@ -1,5 +1,7 @@
 #[path = "deep.rs"]
 pub mod deep;
+#[path = "finder.rs"]
+pub mod finder;
 #[path = "locks.rs"]
 pub mod locks;
 use crate::windows::processes;
@@ -43,6 +45,7 @@ struct Batch {
 }
 #[derive(Default)]
 pub struct Plan {
+    pub ignore: Vec<PathBuf>,
     options: std::collections::HashMap<usize, Rule>,
     token: u32,
     batches: Vec<Batch>,
@@ -82,8 +85,11 @@ pub fn plain(path: &Path) -> bool {
     })
 }
 fn inspect(path: &Path, delete: bool) -> Option<(File, Stamp)> {
+    inspect_access(path, delete, 0)
+}
+fn inspect_access(path: &Path, delete: bool, extra: u32) -> Option<(File, Stamp)> {
     let f = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES | if delete { DELETE } else { 0 })
+        .access_mode(extra | FILE_READ_ATTRIBUTES | if delete { DELETE } else { 0 })
         .share_mode(if delete {
             0
         } else {
@@ -148,6 +154,9 @@ fn erase(c: &Candidate, root: &Path) -> bool {
     if now != c.stamp {
         return false;
     }
+    dispose(&f)
+}
+fn dispose(f: &File) -> bool {
     let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
     unsafe {
         SetFileInformationByHandle(
@@ -515,7 +524,14 @@ fn collect(
                 *skipped += 1;
                 continue;
             };
-            if m.file_attributes() & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0 {
+            if m.file_attributes()
+                & (FILE_ATTRIBUTE_REPARSE_POINT
+                    | FILE_ATTRIBUTE_OFFLINE
+                    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                    | FILE_ATTRIBUTE_RECALL_ON_OPEN)
+                != 0
+                || path.ends_with(".git")
+            {
                 *skipped += 1;
                 continue;
             }
@@ -573,6 +589,7 @@ impl Plan {
                     root,
                     profiles,
                     &known,
+                    &self.ignore,
                     cancel,
                     &progress,
                     &mut report.skipped,
@@ -580,6 +597,9 @@ impl Plan {
             }
         }
         for rule in rules {
+            if finder::excluded(&rule.root, &self.ignore, true) {
+                continue;
+            }
             progress(rule.app.clone());
             let files = collect(&rule.root, cancel, &mut report.skipped)?;
             if files.is_empty() {
@@ -618,6 +638,7 @@ impl Plan {
                     p
                 };
                 if plain(&root)
+                    && !finder::excluded(&root, &self.ignore, true)
                     && !batches
                         .iter()
                         .any(|b| b.rule.root.starts_with(&root) || root.starts_with(&b.rule.root))
@@ -729,6 +750,7 @@ mod tests {
             root: cache.clone(),
         };
         let mut plan = Plan {
+            ignore: vec![],
             options: Default::default(),
             token: 7,
             batches: vec![Batch {

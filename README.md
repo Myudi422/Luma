@@ -1,86 +1,78 @@
-# Luma
+<p align="center"><img src="logo.png" width="86" alt="Luma logo"></p>
 
-**Luma** adalah aplikasi pembersih sistem, uninstaller mendalam (*Deep Clean*), analisis penyimpanan, dan pembersih Registry **native untuk Windows x64** yang dibangun dengan **Rust** dan **Slint** — ringan, portable (single `.exe` tanpa WebView2), dan aman.
+<h1 align="center">Luma for Windows</h1>
+<p align="center">Find large files, clean caches and uninstall apps from one portable Windows utility.</p>
+<p align="center">
+  <a href="https://github.com/Myudi422/Luma/releases/latest"><strong>Download the latest stable release</strong></a> ·
+  <a href="README.id.md">Bahasa Indonesia</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
+<p align="center">
+  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-2764af">
+  <img alt="Latest release" src="https://img.shields.io/github/v/release/Myudi422/Luma?color=7f3ec6">
+  <img alt="Release downloads" src="https://img.shields.io/github/downloads/Myudi422/Luma/total">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7441b0"></a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-blue.svg)](#unduh--jalankan)
-[![Releases](https://img.shields.io/github/v/release/Myudi422/Luma)](https://github.com/Myudi422/Luma/releases)
+![Luma overview showing disk usage, cache size, startup apps and recent activity](docs/screenshots/overview.png)
 
----
+Luma runs as a single native Windows x64 executable built with Rust and Slint. Download `Luma.exe` from Releases and open it directly. Closing the window keeps Luma in the system tray. Right-click the tray icon to quit.
 
-## Fitur Utama
+The screenshots show **v1.4.0 source builds** with example data. Check the release badge for the version currently available to download.
 
-### 1. Pembersih Cache Cerdas & Deep Scan
-- **Filter 1-Klik (`Semua · Harian · Developer · AI · Deep Scan`)**:
-  - **Harian & Browser**: Chrome (Stable/Beta/Canary), Edge (Stable/Beta/Dev), Brave, Vivaldi, Chromium, Thorium, Yandex, Arc, CentBrowser, Firefox, Zen Browser, Floorp, LibreWolf, Waterfox, Opera / GX / Air, WhatsApp, Telegram, Discord, Slack, Teams, Notion, Figma, Obsidian, Spotify, Steam, Epic Games, CapCut, Adobe Media Cache, Windows Temp, CrashDumps, serta Shader Cache (DirectX, NVIDIA, AMD).
-  - **Developer**: VS Code, VS Code Insiders, VSCodium, semua IDE **JetBrains**, Android Studio, Sublime Text, Postman, Insomnia, Bruno, GitHub Desktop, GitKraken, Docker Logs, serta cache `npm`, `pnpm`, `Yarn`, `Bun`, `node-gyp`, `TypeScript`, `Electron`, `pip`, `uv`, `Poetry`, `Ruff`, `Cargo`, `Go`, `NuGet`, `Gradle`, `Composer`, `Pub`, dan `pre-commit`.
-  - **Alat AI**: Antigravity / Gemini, Claude Desktop & Claude Code, Codex, ChatGPT, Cursor, Windsurf, Trae, Kiro, Void, Zed, Ollama (log saja, model tetap aman), LM Studio, Jan, Cherry Studio, Msty, Perplexity, AnythingLLM, dan GPT4All.
-- **Tinjau Sebelum Hapus & Lepas Kunci Proses**: Menggunakan Windows Restart Manager untuk menutup aplikasi pengunci secara aman hanya setelah persetujuan pengguna.
+## Find out where your space went
 
-### 2. Uninstaller + Deep Clean (ala Revo Uninstaller) & Pembersih Data App
-- Mendukung uninstaller **Desktop (EXE/MSI)** dengan eskalasi **UAC otomatis** jika dibutuhkan, serta uninstall langsung **Paket Windows (Appx)**.
-- **Deep Clean Sisa Otomatis**: Setelah uninstall (atau melalui *Force Hapus Total* untuk aplikasi portable / Menu Start), Luma memindai dan memungkinkan penghapusan:
-  - Folder instalasi, `AppData` (`Local`, `Roaming`, `LocalLow`), `ProgramData`, dan `Program Files`
-  - Shortcut `.lnk` di Desktop & Menu Start (rekursif)
-  - Sisa Registry (`Uninstall`, `Software\<App>`, `Software\<Publisher>\<App>`, `WOW6432Node`, Startup `Run`)
-  - Sisa **Scheduled Tasks** (di luar `\Microsoft\Windows`)
-- **Bersihkan Data & Cache App**: Hapus data/cache aplikasi di `AppData` tanpa meng-uninstall aplikasinya.
-- **Pindai Sisa Lama (Orphan AppData)**: Mendeteksi folder sisa (≥ 1 MB) dari aplikasi yang pernah dihapus sebelum memakai Luma.
+Open **File tools**, enter a local folder path and choose a scan. The initial path points to Downloads.
 
-### 3. Analisis Penyimpanan (Disk Analyzer)
-- Menelusuri ukuran folder per drive secara cepat dengan visualisasi rasio.
-- **Multi-Select & Hapus Folder**: Centang banyak folder sekaligus atau klik ikon sapu pada folder non-sistem (termasuk folder tingkat awal drive).
-- **Deteksi Aplikasi & Uninstaller Otomatis**: Jika folder terdeteksi sebagai aplikasi atau berisi uninstaller, Luma menawarkan opsi **Uninstall + Deep Clean** langsung dari tampilan Analisis Disk.
+| Tool | What to look for |
+| --- | --- |
+| Insights | Compare storage use across video, images, archives, documents and other file types. |
+| Large files | Start at 10 MB. Filter by minimum size, age since modification or an extension such as `.mp4`. |
+| Duplicates | Luma groups nonempty files by size and hash, then compares bytes. One copy stays protected in each group. Use the folder button to inspect a location. |
+| Projects | Review `node_modules`, Cargo `target`, Python `.venv`, Next.js `.next` and Gradle `build` directories with matching project markers. Age reflects the folder timestamp. |
 
-### 4. Registry Error Cleaner + Cadangan & Pulihkan
-- Memindai 5 jenis error Registry secara aman: **Uninstaller Usang**, **Startup Rusak**, **App Paths Rusak**, **MUI Cache Usang**, dan **Riwayat EXE Usang**.
-- Setiap kunci registry yang dihapus **otomatis dicadangkan** ke `Software\Luma\ArchivedLeftovers` / `ArchivedUninstall` dan dapat dipulihkan 1-klik lewat tab **Registry → Cadangan & Pulihkan**.
+![Dark theme showing a file size breakdown by category](docs/screenshots/insights.png)
 
-### 5. Startup Manager, System Tray, Single Instance & Auto-Update
-- Kelola program Startup pengguna & komputer (dengan UAC bila diperlukan).
-- **System Tray & Single Instance**: Menutup jendela menyembunyikan Luma ke System Tray (klik kanan tray → **Keluar (Force Close)**). Membuka `Luma.exe` ulang otomatis membangunkan jendela yang sudah berjalan.
-- **Auto-Size Responsif**: Ukuran jendela non-fullscreen otomatis menyesuaikan resolusi & scaling layar laptop (termasuk layar kecil) dan memaksimalkan tanpa menutupi taskbar Windows.
-- **Auto-Update GitHub Releases (In-Popup)**: Pengecekan versi terbaru otomatis di background dengan indikator **dot notifikasi** pada ikon informasi (`ⓘ`) di sidebar bawah. Pengecekan, progress unduhan, catatan rilis (*release notes*), dan **Update Otomatis** berjalan langsung di dalam popup tanpa mengganggu halaman utama.
+## Review before removing
 
----
+**Smart Cleanup** preselects inactive browser and everyday app caches. Review developer and AI caches separately. Deep Scan expands discovery across selected drives. Check the final list carefully, as changing a filter can hide earlier selections.
 
-## Unduh & Jalankan
+![Smart Cleanup with low-risk caches selected for review](docs/screenshots/cleaner.png)
 
-1. Unduh `Luma.exe` terbaru dari halaman [GitHub Releases](https://github.com/Myudi422/Luma/releases).
-2. Jalankan langsung `Luma.exe` (portable, tidak perlu instalasi).
+> [!WARNING]
+> File deletion bypasses the Recycle Bin. Back up important files and local edits before cleaning. Dependencies might need to be downloaded again. Project cleanup can leave empty directories. Save work before allowing apps to close.
 
----
+## More tools
 
-## Pengembangan & Build dari Kode Sumber
+- **Storage** measures folder sizes and lets you browse drive contents.
+- **Apps** runs available uninstallers and scans for leftover files, registry entries, shortcuts and scheduled tasks.
+- **Registry** reviews stale entries and lets you restore archived keys.
+- **Startup** manages sign-in entries. Some system-wide changes require administrator privileges.
+- **Overview and history** show recent activity and the cumulative file size reported by cleanups since v1.4.0. Physical disk space recovered can differ.
+- **Settings** includes light, dark and Windows themes, English and Indonesian, and folder exclusions for cache scans and File tools. Exclusions do not cover manual Storage deletions or uninstallers.
 
-Prasyarat: **Rust stable** (Windows x64 MSVC toolchain).
+Preferences, statistics and up to 100 activity records are stored in `%LOCALAPPDATA%\Luma\settings.json`. Luma checks GitHub Releases for updates.
+
+<details>
+<summary>More screenshots · Storage, Settings and compact layout</summary>
+
+![Storage drive selection](docs/screenshots/storage.png)
+![Settings and folder exclusions](docs/screenshots/settings.png)
+![Compact Indonesian overview](docs/screenshots/ringkasan.png)
+
+</details>
+
+## Build from source
+
+Use stable Rust with the Windows x64 MSVC toolchain.
 
 ```powershell
-# Jalankan unit test
-cargo test --manifest-path native/Cargo.toml
-
-# Build versi release
-cargo build --manifest-path native/Cargo.toml --release
+cargo test --manifest-path native/Cargo.toml --release --locked
+cargo build --manifest-path native/Cargo.toml --release --locked
 ```
 
-Hasil executable berada di `native/target/release/Luma.exe`.
+The portable build is at `native/target/release/Luma.exe`. The optional `ui-check` feature is for screenshots with demo data only.
 
-### Merilis Versi Baru (Otomatis via GitHub Actions)
+## License
 
-1. Perbarui versi di `native/Cargo.toml` dan `native/ui/main.slint`.
-2. Push tag semver (misalnya `v1.3.0`):
-   ```powershell
-   git tag v1.3.0
-   git push origin v1.3.0
-   ```
-3. GitHub Actions (`.github/workflows/release.yml`) akan otomatis menjalankan test, mem-build `Luma.exe`, dan menerbitkan GitHub Release baru. Pengguna Luma yang sudah terpasang akan otomatis melihat dot notifikasi pembaruan.
-
----
-
-## Keamanan & Batasan
-- Luma tidak pernah menyentuh direktori sistem kritis (`Windows`, `System32`, `Users`, `Program Files`, root drive, symlink/junction, atau berkas offline cloud).
-- Kunci registry yang dihapus selalu dicadangkan terlebih dahulu dan dapat dipulihkan langsung dari menu **Registry**.
-- Unduhan pembaruan otomatis dibatasi ketat hanya dari repositori resmi `https://github.com/Myudi422/Luma`.
-
-## Lisensi
-Didistribusikan di bawah lisensi [MIT](LICENSE). Ikon antarmuka menggunakan [Lucide Icons](native/LICENSE-lucide.txt).
+[MIT](LICENSE) · [Lucide icon license](native/LICENSE-lucide.txt)

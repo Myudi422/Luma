@@ -1,8 +1,10 @@
-# Luma Native 0.6.0 untuk Windows x64
+# Luma 1.4.0 untuk Windows x64
 
-Ekstrak ZIP dan jalankan LumaNative.exe. Aplikasi memakai Rust dan Slint tanpa WebView2. EXE portable belum ditandatangani. Simpan EXE di lokasi tetap sebelum mengaktifkan startup.
+Jalankan `Luma.exe`. Simpan aplikasi di lokasi tetap sebelum mengaktifkan startup. Preferensi, statistik dan maksimal 100 catatan aktivitas disimpan di `%LOCALAPPDATA%\Luma\settings.json`.
 
-Preferensi dan 40 catatan aktivitas terbaru berada di %LOCALAPPDATA%\LumaNative\settings.json. Preferensi Slint 0.5 tetap digunakan. Versi Tauri 0.4 dan riwayatnya terpisah. Jika versi lama aktif saat login, periksa menu Startup agar kedua versi tidak terbuka bersamaan.
+## Alat berkas
+
+Masukkan jalur folder lokal, pilih Statistik, File besar, Proyek atau Duplikat lalu klik Pindai folder. Periksa pilihan sebelum menghapus permanen. Folder pengecualian di Pengaturan berlaku untuk pemindai cache dan Alat berkas. Tema dan bahasa juga dapat diubah dari Pengaturan.
 
 ## Memeriksa ruang
 
@@ -47,6 +49,6 @@ cargo build --manifest-path native/Cargo.toml --release --locked
 .\native\benchmark.ps1
 ~~~
 
-Hasil build berada di native/target/release/luma-native.exe. Mode --benchmark-deep menjalankan pemindaian drive C dengan Developer dan AI aktif, tanpa menyimpan preferensi. Mode ui-check khusus pengembangan menghasilkan gambar jendela lokal di native/target/ui-check yang dapat berisi nama aplikasi dan lokasi pribadi. Jangan sertakan gambar uji dalam distribusi.
+Hasil build berada di native/target/release/Luma.exe. Mode --benchmark-deep menjalankan pemindaian drive C dengan Developer dan AI aktif, tanpa menyimpan preferensi. Mode ui-check menggunakan data contoh untuk menghasilkan tangkapan layar di native/target/ui-check.
 
 [Made with Slint](https://slint.dev/) · Ikon [Lucide](https://lucide.dev/) sesuai LICENSE-lucide.txt.
